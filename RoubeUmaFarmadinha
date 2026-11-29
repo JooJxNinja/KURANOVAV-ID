@@ -1,0 +1,1223 @@
+local RunService       = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local HttpService      = game:GetService("HttpService")
+local CoreGui          = game:GetService("CoreGui")
+local TweenService     = game:GetService("TweenService")
+local SoundService     = game:GetService("SoundService")
+local Debris           = game:GetService("Debris")
+
+local GUI_NAME     = "BypassVoidUI"
+local VERSION      = "V2.1"
+local FolderName   = "VoidSystem_Data"
+local ConfigFile   = FolderName .. "/Configs/Bypass_Config.json"
+local WIN_W, WIN_H = 440, 330
+local COMPACT_W    = 260
+local HEADER_H     = 50
+local CLICK_SOUND  = "rbxassetid://12221967"
+local TIKTOK       = "@kuranovavoid"
+
+local env = (getgenv and getgenv()) or _G
+if type(env.VoidSystemCleanup) == "function" then pcall(env.VoidSystemCleanup) end
+
+local Alive = true
+local Connections = {}
+local function Connect(signal, fn)
+    local c = signal:Connect(fn)
+    table.insert(Connections, c)
+    return c
+end
+
+if makefolder and isfolder then
+    pcall(function()
+        for _, path in ipairs({FolderName, FolderName .. "/Images", FolderName .. "/Configs", FolderName .. "/Logs"}) do
+            if not isfolder(path) then makefolder(path) end
+        end
+    end)
+end
+
+local Config = {
+    BypassEnabled    = false,
+    TPWalkSpeed      = 50,
+    ToggleKey        = "K",
+    HasLoadedBefore  = false,
+    SoundEnabled     = true,
+    ParticlesEnabled = true,
+    ActiveTab        = "MAIN",
+    WindowPos        = {XScale = 0.5, XOffset = 0, YScale = 0.5, YOffset = -WIN_H / 2},
+    ButtonPos        = {XScale = 0, XOffset = 15, YScale = 0.4, YOffset = 0},
+}
+
+if readfile and isfile then
+    pcall(function()
+        if not isfile(ConfigFile) then return end
+        local data = HttpService:JSONDecode(readfile(ConfigFile))
+        for k, v in pairs(data) do
+            if type(v) == "table" and type(Config[k]) == "table" then
+                for pk, pv in pairs(v) do Config[k][pk] = pv end
+            elseif Config[k] ~= nil then
+                Config[k] = v
+            end
+        end
+    end)
+end
+
+local saveQueued = false
+local function SaveConfig()
+    if not writefile or saveQueued then return end
+    saveQueued = true
+    task.delay(0.4, function()
+        saveQueued = false
+        pcall(function() writefile(ConfigFile, HttpService:JSONEncode(Config)) end)
+    end)
+end
+
+local Theme = {
+    Accent       = Color3.fromRGB(255, 30, 70),
+    AccentDark   = Color3.fromRGB(120, 0, 30),
+    Bg           = Color3.fromRGB(11, 7, 10),
+    Surface      = Color3.fromRGB(21, 11, 16),
+    SurfaceHover = Color3.fromRGB(30, 15, 22),
+    SurfaceHi    = Color3.fromRGB(38, 18, 27),
+    Line         = Color3.fromRGB(48, 22, 33),
+    Text         = Color3.fromRGB(255, 240, 243),
+    SubText      = Color3.fromRGB(165, 128, 138),
+    Success      = Color3.fromRGB(60, 230, 140),
+    Warn         = Color3.fromRGB(255, 200, 60),
+    White        = Color3.new(1, 1, 1),
+    FireYellow   = Color3.fromRGB(255, 220, 100),
+    FireOrange   = Color3.fromRGB(255, 120, 30),
+    FireRed      = Color3.fromRGB(255, 35, 60),
+    FireDark     = Color3.fromRGB(110, 0, 25),
+}
+
+local function KP(t, v) return NumberSequenceKeypoint.new(t, v) end
+local function CK(t, c) return ColorSequenceKeypoint.new(t, c) end
+
+local FireSequence = ColorSequence.new({
+    CK(0, Theme.Accent), CK(0.2, Color3.fromRGB(40, 0, 10)), CK(0.42, Theme.FireOrange),
+    CK(0.5, Theme.White), CK(0.58, Theme.FireOrange), CK(0.8, Color3.fromRGB(40, 0, 10)), CK(1, Theme.Accent),
+})
+
+local function New(class, props, children)
+    local inst = Instance.new(class)
+    for k, v in pairs(props or {}) do
+        if k ~= "Parent" then inst[k] = v end
+    end
+    for _, child in ipairs(children or {}) do child.Parent = inst end
+    if props and props.Parent then inst.Parent = props.Parent end
+    return inst
+end
+
+local function Corner(r) return New("UICorner", {CornerRadius = UDim.new(0, r)}) end
+local function Round() return New("UICorner", {CornerRadius = UDim.new(1, 0)}) end
+local function Stroke(color, thickness, transparency)
+    return New("UIStroke", {
+        Color = color, Thickness = thickness or 1, Transparency = transparency or 0,
+        ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+    })
+end
+
+local function Tween(obj, time, props, style, direction)
+    local tw = TweenService:Create(obj, TweenInfo.new(time, style or Enum.EasingStyle.Quint, direction or Enum.EasingDirection.Out), props)
+    tw:Play()
+    return tw
+end
+
+local function Label(parent, text, font, size, color, pos, sz, extra)
+    local l = New("TextLabel", {
+        Text = text, Font = font, TextSize = size, TextColor3 = color,
+        Position = pos, Size = sz, BackgroundTransparency = 1,
+        TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 4,
+    })
+    for k, v in pairs(extra or {}) do l[k] = v end
+    l.Parent = parent
+    return l
+end
+
+local function IsClick(input)
+    return input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch
+end
+
+local function IsMove(input)
+    return input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch
+end
+
+local function PlaySound(pitch)
+    if not Config.SoundEnabled then return end
+    local s = New("Sound", {SoundId = CLICK_SOUND, Volume = 0.6, PlaybackSpeed = pitch or 1, Parent = SoundService})
+    s:Play()
+    Debris:AddItem(s, 3)
+end
+
+local function FireColor(t)
+    if t < 0.35 then return Theme.FireYellow:Lerp(Theme.FireOrange, t / 0.35) end
+    if t < 0.7 then return Theme.FireOrange:Lerp(Theme.FireRed, (t - 0.35) / 0.35) end
+    return Theme.FireRed:Lerp(Theme.FireDark, math.min(1, (t - 0.7) / 0.3))
+end
+
+local function Shine(parent, radius, duration, transparency)
+    duration = duration or 0.7
+    local f = New("Frame", {
+        Size = UDim2.fromScale(1, 1), BackgroundColor3 = Theme.White,
+        BorderSizePixel = 0, ZIndex = 20, Parent = parent,
+    }, {Corner(radius or 10)})
+    local g = New("UIGradient", {
+        Rotation = 20, Offset = Vector2.new(-1, 0),
+        Transparency = NumberSequence.new({KP(0, 1), KP(0.42, 1), KP(0.5, transparency or 0.7), KP(0.58, 1), KP(1, 1)}),
+        Parent = f,
+    })
+    Tween(g, duration, {Offset = Vector2.new(1, 0)}, Enum.EasingStyle.Quad, Enum.EasingDirection.InOut)
+    Debris:AddItem(f, duration + 0.05)
+end
+
+local function Sparks(parent, pos, count, distance)
+    distance = distance or 40
+    for _ = 1, count do
+        local size = math.random(3, 5)
+        local s = New("Frame", {
+            AnchorPoint = Vector2.new(0.5, 0.5), Position = pos,
+            Size = UDim2.fromOffset(size, size),
+            BackgroundColor3 = FireColor(math.random() * 0.6), BorderSizePixel = 0,
+            ZIndex = 25, Parent = parent,
+        }, {Round()})
+        local ang = math.random() * math.pi * 2
+        local dist = distance * (0.5 + math.random() * 0.6)
+        Tween(s, 0.5 + math.random() * 0.3, {
+            Position = pos + UDim2.fromOffset(math.cos(ang) * dist, math.sin(ang) * dist),
+            Size = UDim2.fromOffset(0, 0), BackgroundTransparency = 1,
+        })
+        Debris:AddItem(s, 0.9)
+    end
+end
+
+local function Ripple(button)
+    local circle = New("Frame", {
+        AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
+        Size = UDim2.fromScale(0, 0), SizeConstraint = Enum.SizeConstraint.RelativeXX,
+        BackgroundColor3 = Theme.White, BackgroundTransparency = 0.75, BorderSizePixel = 0,
+        ZIndex = 15, Parent = button,
+    }, {Round()})
+    Tween(circle, 0.6, {Size = UDim2.fromScale(1.4, 1.4), BackgroundTransparency = 1})
+    Debris:AddItem(circle, 0.65)
+end
+
+local function Shockwave(parent, fromScale, toScale, startTransp, duration)
+    local ring = New("Frame", {
+        AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
+        Size = fromScale, BackgroundTransparency = 1, ZIndex = 30, Parent = parent,
+    }, {Corner(16)})
+    local st = New("UIStroke", {Thickness = 3, Color = Theme.Accent, Transparency = startTransp or 0, Parent = ring})
+    Tween(ring, duration or 0.6, {Size = toScale})
+    Tween(st, duration or 0.6, {Transparency = 1, Thickness = 1})
+    Debris:AddItem(ring, (duration or 0.6) + 0.05)
+end
+
+local ScreenGui = New("ScreenGui", {
+    Name = GUI_NAME, ResetOnSpawn = false, DisplayOrder = 999,
+    ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+})
+
+local guiParent = CoreGui
+if gethui then
+    guiParent = gethui()
+elseif syn and syn.protect_gui then
+    syn.protect_gui(ScreenGui)
+end
+local oldGui = guiParent:FindFirstChild(GUI_NAME)
+if oldGui then oldGui:Destroy() end
+ScreenGui.Parent = guiParent
+
+env.VoidSystemCleanup = function()
+    Alive = false
+    for _, c in ipairs(Connections) do pcall(function() c:Disconnect() end) end
+    table.clear(Connections)
+    if ScreenGui then ScreenGui:Destroy() end
+end
+
+local RawUrl = "https://raw.githubusercontent.com/JooJxNinja/KURANOVAV-ID/refs/heads/main/file_000000002918720ea92188a1836db5bf.png"
+local IconAssetId = "rbxassetid://6031097225"
+
+if getcustomasset and writefile then
+    local fileName = FolderName .. "/Images/custom_void_icon.png"
+    if not isfile or not isfile(fileName) then
+        pcall(function() writefile(fileName, game:HttpGet(RawUrl)) end)
+    end
+    if isfile and isfile(fileName) then
+        pcall(function() IconAssetId = getcustomasset(fileName) end)
+    end
+end
+
+local IsMobile = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
+local Camera = workspace.CurrentCamera
+
+local function GetResponsiveScale()
+    local vp = (Camera and Camera.ViewportSize) or Vector2.new(1280, 720)
+    return math.clamp(math.min((vp.X - 20) / WIN_W, (vp.Y - 70) / WIN_H), 0.55, 1)
+end
+
+local NotifyHolder = New("Frame", {
+    Name = "Notifications", AnchorPoint = Vector2.new(1, 1),
+    Position = UDim2.new(1, -16, 1, -16), Size = UDim2.new(0, 260, 1, -32),
+    BackgroundTransparency = 1, ZIndex = 30, Parent = ScreenGui,
+}, {
+    New("UIListLayout", {
+        SortOrder = Enum.SortOrder.LayoutOrder,
+        VerticalAlignment = Enum.VerticalAlignment.Bottom,
+        Padding = UDim.new(0, 8),
+    }),
+})
+
+local notifyCount = 0
+local function Notify(title, text, color, duration)
+    color, duration = color or Theme.Accent, duration or 3
+    notifyCount += 1
+
+    local slot = New("Frame", {Size = UDim2.new(1, 0, 0, 60), BackgroundTransparency = 1, LayoutOrder = notifyCount, ZIndex = 30, Parent = NotifyHolder})
+    local card = New("Frame", {
+        Size = UDim2.fromScale(1, 1), Position = UDim2.new(1, 40, 0, 0),
+        BackgroundColor3 = Theme.Surface, ZIndex = 30, Parent = slot,
+    }, {Corner(10), Stroke(color, 1, 0.45)})
+
+    New("Frame", {Size = UDim2.new(0, 3, 1, -18), Position = UDim2.fromOffset(9, 9), BackgroundColor3 = color, BorderSizePixel = 0, ZIndex = 31, Parent = card}, {Corner(2)})
+    Label(card, title, Enum.Font.GothamBold, 13, Theme.Text, UDim2.fromOffset(22, 9), UDim2.new(1, -32, 0, 16), {ZIndex = 31})
+    Label(card, text, Enum.Font.Gotham, 11, Theme.SubText, UDim2.fromOffset(22, 27), UDim2.new(1, -32, 0, 26), {ZIndex = 31, TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Top})
+    local bar = New("Frame", {Size = UDim2.new(1, -18, 0, 2), Position = UDim2.new(0, 9, 1, -5), BackgroundColor3 = color, BorderSizePixel = 0, ZIndex = 31, Parent = card}, {Corner(1)})
+
+    Tween(card, 0.5, {Position = UDim2.fromScale(0, 0)}, Enum.EasingStyle.Back)
+    Tween(bar, duration, {Size = UDim2.new(0, 0, 0, 2)}, Enum.EasingStyle.Linear)
+    task.delay(0.3, function() if card.Parent then Shine(card, 10, 0.8) end end)
+
+    task.delay(duration, function()
+        if not slot.Parent then return end
+        Tween(card, 0.35, {Position = UDim2.new(1, 40, 0, 0)}, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
+        task.wait(0.35)
+        Tween(slot, 0.25, {Size = UDim2.new(1, 0, 0, 0)})
+        task.wait(0.25)
+        slot:Destroy()
+    end)
+end
+
+local Holder = New("Frame", {
+    Name = "Window", AnchorPoint = Vector2.new(0.5, 0),
+    Size = UDim2.fromOffset(WIN_W, WIN_H),
+    Position = UDim2.new(Config.WindowPos.XScale, Config.WindowPos.XOffset, Config.WindowPos.YScale, Config.WindowPos.YOffset),
+    BackgroundTransparency = 1, Visible = false, ZIndex = 10, Parent = ScreenGui,
+})
+local ResponsiveScale = New("UIScale", {Scale = GetResponsiveScale(), Parent = Holder})
+if Camera then
+    Connect(Camera:GetPropertyChangedSignal("ViewportSize"), function()
+        ResponsiveScale.Scale = GetResponsiveScale()
+    end)
+end
+
+local AnimFrame = New("Frame", {
+    AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
+    Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Parent = Holder,
+})
+local OpenScale = New("UIScale", {Scale = 1, Parent = AnimFrame})
+
+local Shadow = New("ImageLabel", {
+    AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
+    Size = UDim2.new(1, 70, 1, 70), BackgroundTransparency = 1,
+    Image = "rbxassetid://6014261993", ImageColor3 = Theme.Accent, ImageTransparency = 0.6,
+    ScaleType = Enum.ScaleType.Slice, SliceCenter = Rect.new(49, 49, 450, 450),
+    ZIndex = 0, Parent = AnimFrame,
+})
+
+local Body = New("CanvasGroup", {
+    Size = UDim2.fromScale(1, 1), BackgroundColor3 = Theme.Bg, ZIndex = 1, Parent = AnimFrame,
+}, {Corner(12)})
+
+local Border = New("Frame", {Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 5, Parent = AnimFrame}, {Corner(12)})
+local BorderStroke = New("UIStroke", {Thickness = 1.8, Color = Theme.White, Parent = Border})
+local BorderGradient = New("UIGradient", {Color = FireSequence, Parent = BorderStroke})
+
+local VoidBg = New("Frame", {Size = UDim2.fromScale(1, 1), BackgroundColor3 = Theme.White, BorderSizePixel = 0, ZIndex = 1, Parent = Body})
+local VoidGradient = New("UIGradient", {
+    Color = ColorSequence.new({CK(0, Color3.fromRGB(85, 0, 22)), CK(0.45, Theme.Bg), CK(1, Color3.fromRGB(6, 3, 5))}),
+    Parent = VoidBg,
+})
+
+local FireGlow = New("Frame", {
+    AnchorPoint = Vector2.new(0, 1), Position = UDim2.fromScale(0, 1), Size = UDim2.new(1, 0, 0, 120),
+    BackgroundColor3 = Theme.White, BorderSizePixel = 0, ZIndex = 2, Parent = Body,
+})
+local FireGlowGradient = New("UIGradient", {
+    Rotation = 90,
+    Color = ColorSequence.new({CK(0, Theme.FireRed), CK(0.7, Theme.FireOrange), CK(1, Theme.FireYellow)}),
+    Transparency = NumberSequence.new({KP(0, 1), KP(0.6, 0.85), KP(1, 0.6)}),
+    Parent = FireGlow,
+})
+
+local EmberLayer = New("Frame", {Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 2, Parent = Body})
+local Embers = {}
+local function ResetEmber(e, randomLife)
+    e.X = math.random()
+    e.Y = 1 + math.random() * 0.1
+    e.MaxLife = 1.6 + math.random() * 1.8
+    e.Life = randomLife and math.random() * e.MaxLife or 0
+    e.Speed = 0.18 + math.random() * 0.22
+    e.Size = math.random(2, 6)
+    e.Drift = (math.random() - 0.5) * 0.06
+    e.Phase = math.random() * math.pi * 2
+    if randomLife then e.Y -= e.Speed * e.Life end
+end
+for _ = 1, 28 do
+    local e = {Obj = New("Frame", {BorderSizePixel = 0, ZIndex = 2, Parent = EmberLayer}, {Round()})}
+    ResetEmber(e, true)
+    table.insert(Embers, e)
+end
+
+local WindowShine = New("Frame", {Size = UDim2.fromScale(1, 1), BackgroundColor3 = Theme.White, BorderSizePixel = 0, ZIndex = 8, Parent = Body}, {Corner(12)})
+local WindowShineGradient = New("UIGradient", {
+    Rotation = 25, Offset = Vector2.new(-2, 0),
+    Transparency = NumberSequence.new({KP(0, 1), KP(0.44, 1), KP(0.5, 0.88), KP(0.56, 1), KP(1, 1)}),
+    Parent = WindowShine,
+})
+
+local Flash = New("Frame", {Size = UDim2.fromScale(1, 1), BackgroundColor3 = Theme.Accent, BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 9, Parent = Body})
+
+local Header = New("Frame", {Size = UDim2.new(1, 0, 0, HEADER_H), BackgroundTransparency = 1, Active = true, ZIndex = 3, Parent = Body})
+
+local IconBox = New("Frame", {
+    AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(32, 32), Position = UDim2.new(0, 30, 0.5, 0),
+    BackgroundColor3 = Theme.Surface, ZIndex = 3, Parent = Header,
+}, {Corner(9), Stroke(Theme.Accent, 1, 0.55)})
+local IconScale = New("UIScale", {Parent = IconBox})
+New("ImageLabel", {Size = UDim2.new(1, -6, 1, -6), Position = UDim2.fromOffset(3, 3), BackgroundTransparency = 1, Image = IconAssetId, ZIndex = 4, Parent = IconBox}, {Corner(7)})
+
+local Title = Label(Header, "VOID SYSTEM", Enum.Font.Arcade, 15, Theme.White, UDim2.fromOffset(56, 10), UDim2.new(0, 150, 0, 16), {
+    TextStrokeColor3 = Theme.Accent, TextStrokeTransparency = 0.75,
+})
+local TitleGradient = New("UIGradient", {
+    Color = ColorSequence.new({CK(0, Theme.White), CK(0.45, Theme.FireOrange), CK(0.55, Theme.Accent), CK(1, Theme.White)}),
+    Parent = Title,
+})
+Label(Header, "BYPASS  •  " .. VERSION, Enum.Font.GothamBold, 10, Theme.SubText, UDim2.fromOffset(56, 28), UDim2.new(0, 150, 0, 12))
+
+local MinBtn = New("TextButton", {
+    Text = "", Size = UDim2.fromOffset(28, 28), Position = UDim2.new(1, -42, 0.5, -14),
+    BackgroundColor3 = Theme.Surface, BackgroundTransparency = 0.3, AutoButtonColor = false,
+    ClipsDescendants = true, ZIndex = 5, Parent = Header,
+}, {Corner(8)})
+local MinIcon = New("Frame", {AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(12, 12), BackgroundTransparency = 1, ZIndex = 6, Parent = MinBtn})
+local BarH = New("Frame", {AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(12, 2), BackgroundColor3 = Theme.SubText, BorderSizePixel = 0, ZIndex = 6, Parent = MinIcon}, {Round()})
+local BarV = New("Frame", {AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(2, 0), BackgroundColor3 = Theme.SubText, BorderSizePixel = 0, ZIndex = 6, Parent = MinIcon}, {Round()})
+
+Connect(MinBtn.MouseEnter, function()
+    Tween(MinBtn, 0.2, {BackgroundColor3 = Theme.AccentDark, BackgroundTransparency = 0})
+    Tween(BarH, 0.2, {BackgroundColor3 = Theme.Text})
+    Tween(BarV, 0.2, {BackgroundColor3 = Theme.Text})
+end)
+Connect(MinBtn.MouseLeave, function()
+    Tween(MinBtn, 0.2, {BackgroundColor3 = Theme.Surface, BackgroundTransparency = 0.3})
+    Tween(BarH, 0.2, {BackgroundColor3 = Theme.SubText})
+    Tween(BarV, 0.2, {BackgroundColor3 = Theme.SubText})
+end)
+
+local Content = New("CanvasGroup", {
+    Size = UDim2.fromOffset(WIN_W, WIN_H - HEADER_H), Position = UDim2.fromOffset(0, HEADER_H),
+    BackgroundTransparency = 1, ZIndex = 3, Parent = Body,
+})
+
+local Divider = New("Frame", {
+    Size = UDim2.new(1, -28, 0, 1), Position = UDim2.fromOffset(14, 0),
+    BackgroundColor3 = Theme.FireOrange, BorderSizePixel = 0, ZIndex = 3, Parent = Content,
+})
+local DividerGradient = New("UIGradient", {
+    Color = ColorSequence.new({CK(0, Theme.Accent), CK(0.5, Theme.FireYellow), CK(1, Theme.Accent)}),
+    Transparency = NumberSequence.new({KP(0, 1), KP(0.5, 0.1), KP(1, 1)}),
+    Parent = Divider,
+})
+
+local TabBar = New("Frame", {
+    Size = UDim2.new(1, -28, 0, 34), Position = UDim2.fromOffset(14, 10),
+    BackgroundColor3 = Theme.Surface, ClipsDescendants = true, ZIndex = 3, Parent = Content,
+}, {Corner(9), Stroke(Theme.Line, 1, 0)})
+
+local TabIndicator = New("Frame", {
+    Size = UDim2.new(1 / 3, -6, 1, -6), Position = UDim2.new(0, 3, 0, 3),
+    BackgroundColor3 = Theme.White, ZIndex = 3, Parent = TabBar,
+}, {Corner(7), New("UIGradient", {Color = ColorSequence.new(Theme.Accent, Theme.AccentDark), Rotation = 90})})
+
+local PageContainer = New("Frame", {
+    Size = UDim2.new(1, 0, 1, -(52 + 30)), Position = UDim2.fromOffset(0, 52),
+    BackgroundTransparency = 1, ClipsDescendants = true, ZIndex = 3, Parent = Content,
+})
+
+local Footer = New("Frame", {Size = UDim2.new(1, -28, 0, 30), Position = UDim2.new(0, 14, 1, -30), BackgroundTransparency = 1, ZIndex = 3, Parent = Content})
+New("Frame", {Size = UDim2.new(1, 0, 0, 1), BackgroundColor3 = Theme.Line, BorderSizePixel = 0, ZIndex = 3, Parent = Footer})
+local StatusDot = New("Frame", {AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(7, 7), Position = UDim2.new(0, 4, 0.5, 0), BackgroundColor3 = Theme.SubText, ZIndex = 4, Parent = Footer}, {Round()})
+local StatusText = Label(Footer, "BYPASS IDLE", Enum.Font.GothamBold, 10, Theme.SubText, UDim2.fromOffset(14, 0), UDim2.new(0.5, 0, 1, 0))
+local FpsText = Label(Footer, "FPS --", Enum.Font.Code, 10, Theme.SubText, UDim2.new(0.5, 0, 0, 0), UDim2.new(0.5, 0, 1, 0), {TextXAlignment = Enum.TextXAlignment.Right})
+
+local function UpdateStatus()
+    local on = Config.BypassEnabled
+    StatusText.Text = on and "BYPASS ACTIVE" or "BYPASS IDLE"
+    Tween(StatusDot, 0.3, {BackgroundColor3 = on and Theme.Success or Theme.SubText})
+    Tween(StatusText, 0.3, {TextColor3 = on and Theme.Success or Theme.SubText})
+end
+
+local PageCards = {}
+
+local function CreatePage(name)
+    local page = New("ScrollingFrame", {
+        Name = name, Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, BorderSizePixel = 0,
+        ScrollBarThickness = 3, ScrollBarImageColor3 = Theme.Accent, CanvasSize = UDim2.new(),
+        AutomaticCanvasSize = Enum.AutomaticSize.Y, ScrollingDirection = Enum.ScrollingDirection.Y,
+        Visible = false, ZIndex = 3, Parent = PageContainer,
+    }, {
+        New("UIListLayout", {SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 8)}),
+        New("UIPadding", {PaddingLeft = UDim.new(0, 14), PaddingRight = UDim.new(0, 14), PaddingTop = UDim.new(0, 4), PaddingBottom = UDim.new(0, 10)}),
+    })
+    PageCards[page] = {}
+    return page
+end
+
+local function Card(page, height, order)
+    local slot = New("Frame", {Size = UDim2.new(1, 0, 0, height), BackgroundTransparency = 1, LayoutOrder = order, ZIndex = 3, Parent = page})
+    local stroke = Stroke(Theme.Line, 1, 0)
+    local card = New("Frame", {
+        AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
+        Size = UDim2.fromScale(1, 1), BackgroundColor3 = Theme.Surface, ZIndex = 3, Parent = slot,
+    }, {Corner(10), stroke, New("UIScale", {})})
+    if PageCards[page] then table.insert(PageCards[page], card) end
+    return card, stroke
+end
+
+local function AnimateCards(page)
+    local list = PageCards[page]
+    if not list then return end
+    for i, card in ipairs(list) do
+        local sc = card:FindFirstChildOfClass("UIScale")
+        card.Position = UDim2.new(0.5, 0, 0.5, 18)
+        if sc then sc.Scale = 0.88 end
+        task.delay((i - 1) * 0.07, function()
+            Tween(card, 0.55, {Position = UDim2.fromScale(0.5, 0.5)}, Enum.EasingStyle.Back)
+            if sc then Tween(sc, 0.55, {Scale = 1}, Enum.EasingStyle.Back) end
+            task.delay(0.2, function() if card.Parent then Shine(card, 10, 0.7, 0.85) end end)
+        end)
+    end
+end
+
+local function CardText(card, title, desc, rightPad)
+    rightPad = rightPad or 100
+    Label(card, title, Enum.Font.GothamBold, 13, Theme.Text, UDim2.fromOffset(14, 10), UDim2.new(1, -rightPad, 0, 18))
+    if desc then
+        Label(card, desc, Enum.Font.Gotham, 11, Theme.SubText, UDim2.fromOffset(14, 29), UDim2.new(1, -rightPad, 0, 14), {TextTruncate = Enum.TextTruncate.AtEnd})
+    end
+end
+
+local function HoverCard(button, card)
+    local sc = card:FindFirstChildOfClass("UIScale")
+    Connect(button.MouseEnter, function()
+        Tween(card, 0.2, {BackgroundColor3 = Theme.SurfaceHover})
+        if sc then Tween(sc, 0.25, {Scale = 1.02}, Enum.EasingStyle.Back) end
+    end)
+    Connect(button.MouseLeave, function()
+        Tween(card, 0.2, {BackgroundColor3 = Theme.Surface})
+        if sc then Tween(sc, 0.25, {Scale = 1}) end
+    end)
+end
+
+local function PressBounce(card)
+    local sc = card:FindFirstChildOfClass("UIScale")
+    if not sc then return end
+    Tween(sc, 0.08, {Scale = 0.97})
+    task.delay(0.08, function() Tween(sc, 0.4, {Scale = 1}, Enum.EasingStyle.Back) end)
+end
+
+local function CreateToggle(page, order, title, desc, default, callback)
+    local card, stroke = Card(page, 56, order)
+    local glow = New("Frame", {Size = UDim2.fromScale(1, 1), BackgroundColor3 = Theme.Accent, BackgroundTransparency = 1, ZIndex = 3, Parent = card}, {
+        Corner(10), New("UIGradient", {Transparency = NumberSequence.new(0.2, 1)}),
+    })
+    CardText(card, title, desc, 80)
+
+    local switch = New("Frame", {Size = UDim2.fromOffset(44, 24), Position = UDim2.new(1, -58, 0.5, -12), BackgroundColor3 = Theme.SurfaceHi, ZIndex = 4, Parent = card}, {Round()})
+    local switchGlow = New("UIStroke", {Color = Theme.Accent, Thickness = 0, Transparency = 0.4, Parent = switch})
+    local knob = New("Frame", {Size = UDim2.fromOffset(18, 18), Position = UDim2.new(0, 3, 0.5, -9), BackgroundColor3 = Theme.SubText, ZIndex = 5, Parent = switch}, {Round()})
+    local button = New("TextButton", {Text = "", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ClipsDescendants = true, ZIndex = 6, Parent = card})
+
+    local state = default and true or false
+    local function Render(animate)
+        local t = animate and 0.35 or 0
+        Tween(switch, t, {BackgroundColor3 = state and Theme.Accent or Theme.SurfaceHi})
+        Tween(switchGlow, t, {Thickness = state and 3 or 0})
+        Tween(knob, t, {
+            Position = state and UDim2.new(1, -21, 0.5, -9) or UDim2.new(0, 3, 0.5, -9),
+            BackgroundColor3 = state and Theme.White or Theme.SubText,
+        }, Enum.EasingStyle.Back)
+        Tween(stroke, t, {Color = state and Theme.Accent or Theme.Line, Transparency = state and 0.35 or 0})
+        Tween(glow, t, {BackgroundTransparency = state and 0.82 or 1})
+    end
+    Render(false)
+
+    HoverCard(button, card)
+    Connect(button.Activated, function()
+        state = not state
+        PlaySound(state and 1.15 or 0.9)
+        Ripple(button)
+        PressBounce(card)
+        Render(true)
+        if state then
+            Sparks(card, UDim2.new(1, -36, 0.5, 0), 10, 34)
+            Shine(card, 10, 0.6)
+        end
+        if callback then callback(state) end
+    end)
+end
+
+local SliderActive = false
+local SliderShimmers = {}
+local function CreateSlider(page, order, title, min, max, default, callback)
+    local card = Card(page, 66, order)
+    CardText(card, title, nil, 100)
+
+    local badge = New("TextLabel", {
+        AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(64, 20), Position = UDim2.new(1, -46, 0, 19),
+        BackgroundColor3 = Theme.SurfaceHi, Text = "", Font = Enum.Font.GothamBold,
+        TextSize = 11, TextColor3 = Theme.Accent, ZIndex = 4, Parent = card,
+    }, {Corner(6)})
+    local badgeScale = New("UIScale", {Parent = badge})
+
+    local track = New("Frame", {Size = UDim2.new(1, -28, 0, 6), Position = UDim2.fromOffset(14, 44), BackgroundColor3 = Theme.SurfaceHi, ZIndex = 4, Parent = card}, {Round()})
+    local fill = New("Frame", {Size = UDim2.fromScale(0, 1), BackgroundColor3 = Theme.White, ZIndex = 4, Parent = track}, {
+        Round(), New("UIGradient", {Color = ColorSequence.new({CK(0, Theme.AccentDark), CK(0.7, Theme.Accent), CK(1, Theme.FireOrange)})}),
+    })
+    local shimmer = New("Frame", {Size = UDim2.fromScale(1, 1), BackgroundColor3 = Theme.White, ZIndex = 5, Parent = fill}, {Round()})
+    table.insert(SliderShimmers, New("UIGradient", {Transparency = NumberSequence.new({KP(0, 1), KP(0.5, 0.4), KP(1, 1)}), Parent = shimmer}))
+
+    local knob = New("Frame", {
+        AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(14, 14), Position = UDim2.fromScale(0, 0.5),
+        BackgroundColor3 = Theme.White, ZIndex = 6, Parent = track,
+    }, {Round(), Stroke(Theme.Accent, 2, 0)})
+    local hit = New("TextButton", {Text = "", BackgroundTransparency = 1, Size = UDim2.new(1, 16, 0, 28), Position = UDim2.new(0, -8, 0.5, -14), ZIndex = 7, Parent = track})
+
+    local value = default
+    local dragging = false
+    local lastSpark = 0
+
+    local function SetAlpha(alpha, animate)
+        alpha = math.clamp(alpha, 0, 1)
+        local newValue = math.floor(min + (max - min) * alpha + 0.5)
+        local a = (newValue - min) / (max - min)
+        local t = animate and 0.12 or 0
+        Tween(fill, t, {Size = UDim2.fromScale(a, 1)})
+        Tween(knob, t, {Position = UDim2.fromScale(a, 0.5)})
+        badge.Text = tostring(newValue)
+        if newValue ~= value then
+            value = newValue
+            if animate and os.clock() - lastSpark > 0.08 then
+                lastSpark = os.clock()
+                Sparks(track, UDim2.fromScale(a, 0.5), 2, 16)
+            end
+            if callback then callback(value) end
+        end
+    end
+    SetAlpha((default - min) / (max - min), false)
+
+    local function FromInput(input)
+        local w = track.AbsoluteSize.X
+        if w > 0 then SetAlpha((input.Position.X - track.AbsolutePosition.X) / w, true) end
+    end
+
+    Connect(hit.InputBegan, function(input)
+        if not IsClick(input) then return end
+        dragging, SliderActive = true, true
+        page.ScrollingEnabled = false
+        Tween(knob, 0.25, {Size = UDim2.fromOffset(20, 20)}, Enum.EasingStyle.Back)
+        Tween(badge, 0.2, {BackgroundColor3 = Theme.AccentDark, TextColor3 = Theme.White})
+        Tween(badgeScale, 0.25, {Scale = 1.12}, Enum.EasingStyle.Back)
+        FromInput(input)
+    end)
+    Connect(UserInputService.InputChanged, function(input)
+        if dragging and IsMove(input) then FromInput(input) end
+    end)
+    Connect(UserInputService.InputEnded, function(input)
+        if dragging and IsClick(input) then
+            dragging, SliderActive = false, false
+            page.ScrollingEnabled = true
+            Tween(knob, 0.3, {Size = UDim2.fromOffset(14, 14)}, Enum.EasingStyle.Back)
+            Tween(badge, 0.2, {BackgroundColor3 = Theme.SurfaceHi, TextColor3 = Theme.Accent})
+            Tween(badgeScale, 0.3, {Scale = 1}, Enum.EasingStyle.Back)
+        end
+    end)
+end
+
+local function ActionButton(parent, text, size, pos, callback)
+    local btn = New("TextButton", {
+        AnchorPoint = Vector2.new(0.5, 0.5), Text = text, Font = Enum.Font.GothamBold, TextSize = 11,
+        TextColor3 = Theme.Text, Size = size, Position = pos,
+        BackgroundColor3 = Theme.AccentDark, AutoButtonColor = false, ClipsDescendants = true,
+        ZIndex = 5, Parent = parent,
+    }, {Corner(8)})
+    local sc = New("UIScale", {Parent = btn})
+    Connect(btn.MouseEnter, function()
+        Tween(btn, 0.2, {BackgroundColor3 = Theme.Accent})
+        Tween(sc, 0.25, {Scale = 1.05}, Enum.EasingStyle.Back)
+        Shine(btn, 8, 0.5)
+    end)
+    Connect(btn.MouseLeave, function()
+        Tween(btn, 0.2, {BackgroundColor3 = Theme.AccentDark})
+        Tween(sc, 0.25, {Scale = 1})
+    end)
+    Connect(btn.Activated, function()
+        PlaySound(1.2)
+        Ripple(btn)
+        Tween(sc, 0.08, {Scale = 0.92})
+        task.delay(0.08, function() Tween(sc, 0.4, {Scale = 1}, Enum.EasingStyle.Back) end)
+        Sparks(parent, pos, 8, 36)
+        if callback then callback(btn) end
+    end)
+    return btn
+end
+
+local function CreateButton(page, order, title, desc, text, callback)
+    local card = Card(page, 56, order)
+    CardText(card, title, desc, 110)
+    return ActionButton(card, text, UDim2.fromOffset(80, 28), UDim2.new(1, -54, 0.5, 0), callback)
+end
+
+local BindingCallback = nil
+local function CreateKeybind(page, order, title, desc)
+    local card = Card(page, 56, order)
+    CardText(card, title, desc, 110)
+    local kbStroke = Stroke(Theme.Accent, 1, 0.7)
+    local kb = New("TextButton", {
+        AnchorPoint = Vector2.new(0.5, 0.5), Text = Config.ToggleKey, Font = Enum.Font.GothamBold,
+        TextScaled = true, TextColor3 = Theme.Text,
+        Size = UDim2.fromOffset(80, 28), Position = UDim2.new(1, -54, 0.5, 0),
+        BackgroundColor3 = Theme.SurfaceHi, AutoButtonColor = false, ClipsDescendants = true, ZIndex = 5, Parent = card,
+    }, {Corner(8), kbStroke, New("UITextSizeConstraint", {MaxTextSize = 12}), New("UIPadding", {PaddingLeft = UDim.new(0, 6), PaddingRight = UDim.new(0, 6)})})
+    local sc = New("UIScale", {Parent = kb})
+    local listening = false
+
+    task.spawn(function()
+        while Alive do
+            if listening then
+                Tween(sc, 0.35, {Scale = 1.07}, Enum.EasingStyle.Sine)
+                task.wait(0.35)
+                Tween(sc, 0.35, {Scale = 1}, Enum.EasingStyle.Sine)
+                task.wait(0.35)
+            else
+                task.wait(0.2)
+            end
+        end
+    end)
+
+    Connect(kb.Activated, function()
+        if BindingCallback then return end
+        PlaySound(1.2)
+        Ripple(kb)
+        listening = true
+        kb.Text = "PRESS..."
+        Tween(kbStroke, 0.2, {Transparency = 0})
+        Tween(kb, 0.2, {TextColor3 = Theme.Warn})
+        BindingCallback = function(keyCode)
+            listening = false
+            if keyCode ~= Enum.KeyCode.Escape and keyCode ~= Enum.KeyCode.Unknown then
+                Config.ToggleKey = keyCode.Name
+                SaveConfig()
+                Sparks(card, kb.Position, 10, 36)
+                Notify("Keybind updated", "Menu key set to " .. keyCode.Name, Theme.Success)
+            end
+            kb.Text = Config.ToggleKey
+            Tween(sc, 0.3, {Scale = 1}, Enum.EasingStyle.Back)
+            Tween(kbStroke, 0.2, {Transparency = 0.7})
+            Tween(kb, 0.2, {TextColor3 = Theme.Text})
+        end
+    end)
+end
+
+local TabNames = {"MAIN", "SETTINGS", "CREDITS"}
+local Tabs = {}
+local currentTab = 1
+local isTabAnimating = false
+
+for i, name in ipairs(TabNames) do
+    local btn = New("TextButton", {
+        Text = name, Font = Enum.Font.GothamBold, TextSize = 11, TextColor3 = Theme.SubText,
+        Size = UDim2.new(1 / 3, 0, 1, 0), Position = UDim2.new((i - 1) / 3, 0, 0, 0),
+        BackgroundTransparency = 1, AutoButtonColor = false, ZIndex = 4, Parent = TabBar,
+    })
+    Tabs[i] = {Name = name, Button = btn, Page = CreatePage(name)}
+end
+
+local function SelectTab(index, instant)
+    if isTabAnimating or (index == currentTab and not instant) then return end
+    local old, new = Tabs[currentTab], Tabs[index]
+
+    Tween(TabIndicator, instant and 0 or 0.45, {Position = UDim2.new((index - 1) / 3, 3, 0, 3)}, Enum.EasingStyle.Back)
+    for i, t in ipairs(Tabs) do
+        Tween(t.Button, 0.25, {TextColor3 = (i == index) and Theme.Text or Theme.SubText})
+    end
+    Config.ActiveTab = new.Name
+    SaveConfig()
+
+    if instant then
+        for i, t in ipairs(Tabs) do
+            t.Page.Visible = (i == index)
+            t.Page.Position = UDim2.new()
+        end
+        currentTab = index
+        return
+    end
+
+    isTabAnimating = true
+    PlaySound(1.3)
+    Shine(TabBar, 9, 0.5)
+    local dir = index > currentTab and 1 or -1
+    new.Page.Position = UDim2.fromScale(dir, 0)
+    new.Page.Visible = true
+    Tween(old.Page, 0.4, {Position = UDim2.fromScale(-dir, 0)})
+    local tw = Tween(new.Page, 0.4, {Position = UDim2.fromScale(0, 0)})
+    AnimateCards(new.Page)
+    currentTab = index
+    tw.Completed:Once(function()
+        old.Page.Visible = false
+        isTabAnimating = false
+    end)
+end
+
+for i, t in ipairs(Tabs) do
+    Connect(t.Button.Activated, function() SelectTab(i) end)
+    Connect(t.Button.MouseEnter, function() if currentTab ~= i then Tween(t.Button, 0.2, {TextColor3 = Theme.Text}) end end)
+    Connect(t.Button.MouseLeave, function() if currentTab ~= i then Tween(t.Button, 0.2, {TextColor3 = Theme.SubText}) end end)
+end
+
+local MainPage, SettingsPage, CreditsPage = Tabs[1].Page, Tabs[2].Page, Tabs[3].Page
+
+CreateToggle(MainPage, 1, "Bypass System", "Enable or disable the bypass module", Config.BypassEnabled, function(on)
+    Config.BypassEnabled = on
+    SaveConfig()
+    UpdateStatus()
+    Notify(on and "Bypass enabled" or "Bypass disabled", on and "System is now active" or "System is now idle", on and Theme.Success or Theme.SubText, 2)
+end)
+
+CreateSlider(MainPage, 2, "TP Walk Speed", 0, 1500, math.clamp(Config.TPWalkSpeed, 0, 1500), function(v)
+    Config.TPWalkSpeed = v
+    SaveConfig()
+end)
+
+if not IsMobile then
+    CreateKeybind(SettingsPage, 1, "Menu Keybind", "Key that opens and closes the menu")
+end
+
+CreateToggle(SettingsPage, 2, "Sound Effects", "Click sounds on interactions", Config.SoundEnabled, function(on)
+    Config.SoundEnabled = on
+    SaveConfig()
+end)
+
+CreateToggle(SettingsPage, 3, "Fire Effects", "Embers and fire glow behind the menu", Config.ParticlesEnabled, function(on)
+    Config.ParticlesEnabled = on
+    EmberLayer.Visible = on
+    Tween(FireGlow, 0.4, {BackgroundTransparency = on and 0 or 1})
+    SaveConfig()
+end)
+
+local targetPos = Holder.Position
+local function SaveWindowPos()
+    Config.WindowPos = {XScale = targetPos.X.Scale, XOffset = targetPos.X.Offset, YScale = targetPos.Y.Scale, YOffset = targetPos.Y.Offset}
+    SaveConfig()
+end
+
+CreateButton(SettingsPage, 4, "Reset Position", "Move the window back to the center", "RESET", function()
+    targetPos = UDim2.new(0.5, 0, 0.5, -WIN_H / 2)
+    SaveWindowPos()
+    Notify("Position reset", "Window moved back to the center", Theme.Accent, 2)
+end)
+
+local CreditCard = Card(CreditsPage, 150, 1)
+local Avatar = New("Frame", {AnchorPoint = Vector2.new(0.5, 0), Size = UDim2.fromOffset(52, 52), Position = UDim2.new(0.5, 0, 0, 14), BackgroundColor3 = Theme.Bg, ZIndex = 4, Parent = CreditCard}, {Round()})
+local AvatarStroke = New("UIStroke", {Thickness = 2, Color = Theme.White, Parent = Avatar})
+local AvatarGradient = New("UIGradient", {Color = FireSequence, Parent = AvatarStroke})
+New("ImageLabel", {Size = UDim2.new(1, -8, 1, -8), Position = UDim2.fromOffset(4, 4), BackgroundTransparency = 1, Image = IconAssetId, ZIndex = 5, Parent = Avatar}, {Round()})
+
+Label(CreditCard, "CREATED BY", Enum.Font.GothamBold, 10, Theme.Accent, UDim2.fromOffset(0, 72), UDim2.new(1, 0, 0, 14), {TextXAlignment = Enum.TextXAlignment.Center})
+Label(CreditCard, TIKTOK, Enum.Font.GothamBlack, 17, Theme.Text, UDim2.fromOffset(0, 86), UDim2.new(1, 0, 0, 20), {TextXAlignment = Enum.TextXAlignment.Center})
+
+local copyToken = 0
+local CopyBtn
+CopyBtn = ActionButton(CreditCard, "COPY TIKTOK", UDim2.fromOffset(150, 26), UDim2.new(0.5, 0, 0, 127), function()
+    if not setclipboard then
+        Notify("Not supported", "Your executor has no clipboard support", Theme.Warn)
+        return
+    end
+    setclipboard(TIKTOK)
+    copyToken += 1
+    local token = copyToken
+    CopyBtn.Text = "COPIED ✓"
+    Tween(CopyBtn, 0.2, {TextColor3 = Theme.Success})
+    Notify("Copied!", TIKTOK .. " copied to clipboard", Theme.Success, 2)
+    task.delay(1.5, function()
+        if token ~= copyToken then return end
+        CopyBtn.Text = "COPY TIKTOK"
+        Tween(CopyBtn, 0.2, {TextColor3 = Theme.Text})
+    end)
+end)
+
+local ThanksCard = Card(CreditsPage, 40, 2)
+Label(ThanksCard, "Thanks for using Void System ♥", Enum.Font.Gotham, 11, Theme.SubText, UDim2.new(), UDim2.fromScale(1, 1), {TextXAlignment = Enum.TextXAlignment.Center})
+
+local startTab = 1
+for i, t in ipairs(Tabs) do if t.Name == Config.ActiveTab then startTab = i end end
+SelectTab(startTab, true)
+UpdateStatus()
+EmberLayer.Visible = Config.ParticlesEnabled
+FireGlow.BackgroundTransparency = Config.ParticlesEnabled and 0 or 1
+
+local isWindowOpen, isWindowAnimating = false, false
+local isCompact, isCompactAnimating = false, false
+
+local function ToggleWindow()
+    if isWindowAnimating then return end
+    isWindowAnimating = true
+    PlaySound(isWindowOpen and 0.85 or 1.1)
+
+    if not isWindowOpen then
+        Holder.Visible = true
+        OpenScale.Scale = 0.5
+        Body.GroupTransparency = 1
+        BorderStroke.Transparency = 1
+        Shadow.ImageTransparency = 1
+        Flash.BackgroundTransparency = 0.35
+
+        Shockwave(Holder, UDim2.fromScale(0.4, 0.4), UDim2.new(1, 70, 1, 70), 0, 0.7)
+        Sparks(Holder, UDim2.fromScale(0.5, 0.5), 16, 160)
+
+        Tween(OpenScale, 0.6, {Scale = 1}, Enum.EasingStyle.Back)
+        Tween(Body, 0.3, {GroupTransparency = 0})
+        Tween(Flash, 0.7, {BackgroundTransparency = 1})
+        Tween(BorderStroke, 0.45, {Transparency = 0})
+        Tween(Shadow, 0.7, {ImageTransparency = 0.6})
+        if not isCompact then
+            task.delay(0.12, function() AnimateCards(Tabs[currentTab].Page) end)
+        end
+        task.wait(0.45)
+        isWindowOpen = true
+    else
+        Shockwave(Holder, UDim2.new(1, 40, 1, 40), UDim2.fromScale(0.3, 0.3), 0.3, 0.35)
+        Tween(OpenScale, 0.35, {Scale = 0.5}, Enum.EasingStyle.Back, Enum.EasingDirection.In)
+        Tween(Body, 0.3, {GroupTransparency = 1})
+        Tween(BorderStroke, 0.25, {Transparency = 1})
+        Tween(Shadow, 0.25, {ImageTransparency = 1})
+        task.wait(0.35)
+        Holder.Visible = false
+        isWindowOpen = false
+    end
+    isWindowAnimating = false
+end
+
+local function SetCompact(value)
+    if isCompactAnimating or isWindowAnimating then return end
+    isCompactAnimating = true
+    isCompact = value
+    PlaySound(value and 0.95 or 1.15)
+    Ripple(MinBtn)
+
+    Tween(MinIcon, 0.5, {Rotation = value and 180 or 0}, Enum.EasingStyle.Back)
+    Tween(BarV, 0.4, {Size = UDim2.fromOffset(2, value and 12 or 0)}, Enum.EasingStyle.Back)
+
+    if value then
+        Tween(Content, 0.2, {GroupTransparency = 1, Position = UDim2.fromOffset(0, HEADER_H - 14)})
+        task.wait(0.18)
+        Tween(Holder, 0.5, {Size = UDim2.fromOffset(COMPACT_W, HEADER_H)}, Enum.EasingStyle.Quint)
+        task.wait(0.35)
+        Shine(Body, 12, 0.6)
+        Sparks(Holder, UDim2.fromScale(0.5, 0.5), 10, 90)
+        task.wait(0.15)
+    else
+        Tween(Holder, 0.5, {Size = UDim2.fromOffset(WIN_W, WIN_H)}, Enum.EasingStyle.Quint)
+        task.wait(0.3)
+        Content.Position = UDim2.fromOffset(0, HEADER_H - 14)
+        Tween(Content, 0.35, {GroupTransparency = 0, Position = UDim2.fromOffset(0, HEADER_H)})
+        AnimateCards(Tabs[currentTab].Page)
+        task.wait(0.25)
+    end
+    isCompactAnimating = false
+end
+
+Connect(MinBtn.Activated, function() SetCompact(not isCompact) end)
+
+local winDragging, dragStartInput, dragStartPos = false, nil, nil
+
+Connect(Header.InputBegan, function(input)
+    if not IsClick(input) or SliderActive then return end
+    winDragging = true
+    dragStartInput = input.Position
+    dragStartPos = targetPos
+    local conn
+    conn = input.Changed:Connect(function()
+        if input.UserInputState == Enum.UserInputState.End then
+            winDragging = false
+            conn:Disconnect()
+            SaveWindowPos()
+        end
+    end)
+end)
+
+Connect(UserInputService.InputChanged, function(input)
+    if winDragging and IsMove(input) then
+        local d = input.Position - dragStartInput
+        targetPos = UDim2.new(dragStartPos.X.Scale, dragStartPos.X.Offset + d.X, dragStartPos.Y.Scale, dragStartPos.Y.Offset + d.Y)
+    end
+end)
+
+local FloatBtn = New("Frame", {
+    Size = UDim2.fromOffset(58, 58),
+    Position = UDim2.new(Config.ButtonPos.XScale, Config.ButtonPos.XOffset, Config.ButtonPos.YScale, Config.ButtonPos.YOffset),
+    BackgroundTransparency = 1, Visible = false, ZIndex = 20, Parent = ScreenGui,
+})
+local Pulse = New("Frame", {AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 20, Parent = FloatBtn}, {Round()})
+local PulseStroke = New("UIStroke", {Thickness = 2, Color = Theme.FireOrange, Transparency = 1, Parent = Pulse})
+
+local FloatInner = New("Frame", {
+    AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(1, 1),
+    BackgroundColor3 = Theme.Bg, ZIndex = 21, Parent = FloatBtn,
+}, {Round()})
+local FloatScale = New("UIScale", {Parent = FloatInner})
+local FloatStroke = New("UIStroke", {Thickness = 2.5, Color = Theme.White, Parent = FloatInner})
+local FloatGradient = New("UIGradient", {Color = FireSequence, Parent = FloatStroke})
+local FloatIcon = New("ImageButton", {
+    Size = UDim2.new(1, -14, 1, -14), Position = UDim2.fromOffset(7, 7),
+    BackgroundTransparency = 1, Image = IconAssetId, ImageColor3 = Color3.fromRGB(255, 230, 235),
+    ZIndex = 22, Parent = FloatInner,
+}, {Round()})
+
+task.spawn(function()
+    while Alive do
+        if FloatBtn.Visible then
+            Pulse.Size = UDim2.fromScale(1, 1)
+            PulseStroke.Transparency = 0.15
+            Tween(Pulse, 1.4, {Size = UDim2.new(1, 30, 1, 30)}, Enum.EasingStyle.Quad)
+            Tween(PulseStroke, 1.4, {Transparency = 1}, Enum.EasingStyle.Quad)
+        end
+        task.wait(2.2)
+    end
+end)
+
+local floatDragging, floatStart, floatStartPos, floatMoved = false, nil, nil, 0
+
+Connect(FloatIcon.InputBegan, function(input)
+    if not IsClick(input) then return end
+    local abs = FloatBtn.AbsolutePosition
+    FloatBtn.Position = UDim2.fromOffset(abs.X, abs.Y)
+    floatDragging, floatStart, floatStartPos, floatMoved = true, input.Position, FloatBtn.Position, 0
+    Tween(FloatScale, 0.15, {Scale = 0.88})
+end)
+
+Connect(UserInputService.InputChanged, function(input)
+    if floatDragging and IsMove(input) then
+        local d = input.Position - floatStart
+        floatMoved = math.max(floatMoved, d.Magnitude)
+        FloatBtn.Position = UDim2.fromOffset(floatStartPos.X.Offset + d.X, floatStartPos.Y.Offset + d.Y)
+    end
+end)
+
+Connect(UserInputService.InputEnded, function(input)
+    if not (floatDragging and IsClick(input)) then return end
+    floatDragging = false
+    Tween(FloatScale, 0.4, {Scale = 1}, Enum.EasingStyle.Back)
+
+    if floatMoved < 6 then
+        Sparks(FloatBtn, UDim2.fromScale(0.5, 0.5), 10, 50)
+        task.spawn(ToggleWindow)
+        return
+    end
+
+    local screen = ScreenGui.AbsoluteSize
+    local abs = FloatBtn.AbsolutePosition
+    local x = (abs.X + 29 < screen.X / 2) and 12 or (screen.X - 70)
+    local y = math.clamp(abs.Y, 12, math.max(12, screen.Y - 70))
+    Tween(FloatBtn, 0.45, {Position = UDim2.fromOffset(x, y)}, Enum.EasingStyle.Back)
+    Config.ButtonPos = {XScale = 0, XOffset = x, YScale = 0, YOffset = y}
+    SaveConfig()
+end)
+
+Connect(UserInputService.InputBegan, function(input, gpe)
+    if BindingCallback then
+        if input.UserInputType == Enum.UserInputType.Keyboard then
+            local cb = BindingCallback
+            BindingCallback = nil
+            cb(input.KeyCode)
+        end
+        return
+    end
+    if gpe then return end
+    if input.UserInputType == Enum.UserInputType.Keyboard and input.KeyCode.Name == Config.ToggleKey then
+        task.spawn(ToggleWindow)
+    end
+end)
+
+local clock, fpsFrames, fpsTimer = 0, 0, 0
+
+Connect(RunService.Heartbeat, function(dt)
+    clock += dt
+    local rot = (clock * 120) % 360
+
+    BorderGradient.Rotation = rot
+    FloatGradient.Rotation = rot
+    AvatarGradient.Rotation = rot
+
+    if Holder.Position ~= targetPos then
+        local p = Holder.Position:Lerp(targetPos, math.min(1, dt * 18))
+        if math.abs(p.X.Offset - targetPos.X.Offset) < 0.3 and math.abs(p.Y.Offset - targetPos.Y.Offset) < 0.3 then
+            p = targetPos
+        end
+        Holder.Position = p
+    end
+
+    if not Holder.Visible then return end
+
+    VoidGradient.Rotation = (clock * 20) % 360
+    TitleGradient.Offset = Vector2.new(((clock * 0.5) % 2) - 1, 0)
+    DividerGradient.Offset = Vector2.new(math.sin(clock * 1.3) * 0.6, 0)
+    WindowShineGradient.Offset = Vector2.new(-1.3 + (clock % 5) * 1.04, 0)
+    IconScale.Scale = 1 + math.sin(clock * 2.5) * 0.05
+
+    for _, g in ipairs(SliderShimmers) do
+        g.Offset = Vector2.new(((clock * 0.8) % 2.4) - 1.2, 0)
+    end
+
+    if Config.BypassEnabled then
+        local s = (clock * 1.2) % 1
+        StatusDot.Size = UDim2.fromOffset(7 + s * 6, 7 + s * 6)
+        StatusDot.BackgroundTransparency = s * 0.8
+    else
+        StatusDot.Size = UDim2.fromOffset(7, 7)
+        StatusDot.BackgroundTransparency = 0
+    end
+
+    if Config.ParticlesEnabled then
+        FireGlowGradient.Offset = Vector2.new(0, math.noise(clock * 2.2, 0.3) * 0.12)
+        FireGlow.BackgroundTransparency = math.clamp(0.15 + math.noise(clock * 3.1, 1.7) * 0.5, 0, 0.6)
+
+        for _, e in ipairs(Embers) do
+            e.Life += dt
+            local t = e.Life / e.MaxLife
+            if t >= 1 or e.Y < -0.05 then
+                ResetEmber(e, false)
+                t = 0
+            end
+            e.Y -= e.Speed * dt
+            e.X += e.Drift * dt
+            local sway = math.sin(clock * 4 + e.Phase) * 0.012
+            local size = math.max(1, e.Size * (1 - t * 0.6))
+            e.Obj.Size = UDim2.fromOffset(size, size)
+            e.Obj.Position = UDim2.fromScale(e.X + sway, e.Y)
+            e.Obj.BackgroundColor3 = FireColor(t)
+            e.Obj.BackgroundTransparency = math.clamp(0.1 + t * 0.85 + math.random() * 0.1, 0, 1)
+        end
+    end
+
+    fpsFrames += 1
+    fpsTimer += dt
+    if fpsTimer >= 0.5 then
+        FpsText.Text = "FPS " .. math.floor(fpsFrames / fpsTimer + 0.5)
+        fpsFrames, fpsTimer = 0, 0
+    end
+end)
+
+local function RunLoader(onDone)
+    local overlay = New("Frame", {
+        Size = UDim2.new(1, 0, 1, 80), Position = UDim2.fromOffset(0, -80),
+        BackgroundColor3 = Color3.new(0, 0, 0), BackgroundTransparency = 1,
+        ZIndex = 50, Parent = ScreenGui,
+    })
+    Tween(overlay, 0.4, {BackgroundTransparency = 0.45})
+
+    local holder = New("Frame", {
+        AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.5, 40),
+        Size = UDim2.fromOffset(320, 175), BackgroundTransparency = 1, ZIndex = 51, Parent = overlay,
+    })
+    local card = New("CanvasGroup", {
+        AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
+        Size = UDim2.fromScale(1, 1), BackgroundColor3 = Theme.Bg,
+        GroupTransparency = 1, ZIndex = 51, Parent = holder,
+    }, {Corner(14)})
+    local cardScale = New("UIScale", {Scale = 0.6, Parent = card})
+
+    local inner = New("Frame", {Size = UDim2.new(1, -4, 1, -4), Position = UDim2.fromOffset(2, 2), BackgroundTransparency = 1, ZIndex = 52, Parent = card}, {Corner(12)})
+    local innerStroke = New("UIStroke", {Thickness = 1.5, Color = Theme.White, Parent = inner})
+    local innerGradient = New("UIGradient", {Color = FireSequence, Parent = innerStroke})
+
+    local ring = New("Frame", {AnchorPoint = Vector2.new(0.5, 0), Size = UDim2.fromOffset(46, 46), Position = UDim2.new(0.5, 0, 0, 18), BackgroundTransparency = 1, ZIndex = 52, Parent = card}, {Round()})
+    local ringStroke = New("UIStroke", {Thickness = 3, Color = Theme.FireOrange, Parent = ring})
+    local ringGradient = New("UIGradient", {Transparency = NumberSequence.new({KP(0, 0), KP(0.5, 0.6), KP(1, 1)}), Parent = ringStroke})
+    New("ImageLabel", {Size = UDim2.new(1, -14, 1, -14), Position = UDim2.fromOffset(7, 7), BackgroundTransparency = 1, Image = IconAssetId, ZIndex = 53, Parent = ring}, {Round()})
+
+    Label(card, "VOID SYSTEM", Enum.Font.Arcade, 14, Theme.Text, UDim2.fromOffset(0, 74), UDim2.new(1, 0, 0, 18), {TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 52})
+    local status = Label(card, "Initializing core...", Enum.Font.Gotham, 11, Theme.SubText, UDim2.fromOffset(0, 96), UDim2.new(1, 0, 0, 14), {TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 52})
+
+    local barBack = New("Frame", {Size = UDim2.new(0.8, 0, 0, 8), Position = UDim2.new(0.1, 0, 0, 122), BackgroundColor3 = Theme.SurfaceHi, ClipsDescendants = true, ZIndex = 52, Parent = card}, {Round()})
+    local barFill = New("Frame", {Size = UDim2.fromScale(0, 1), BackgroundColor3 = Theme.White, ZIndex = 53, Parent = barBack}, {
+        Round(), New("UIGradient", {Color = ColorSequence.new({CK(0, Theme.AccentDark), CK(0.7, Theme.Accent), CK(1, Theme.FireOrange)})}),
+    })
+    local shimmer = New("Frame", {Size = UDim2.fromScale(1, 1), BackgroundColor3 = Theme.White, ZIndex = 54, Parent = barFill}, {Round()})
+    local shimmerGradient = New("UIGradient", {Transparency = NumberSequence.new({KP(0, 1), KP(0.5, 0.4), KP(1, 1)}), Parent = shimmer})
+    local percent = Label(card, "0%", Enum.Font.Code, 10, Theme.SubText, UDim2.fromOffset(0, 138), UDim2.new(1, 0, 0, 14), {TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 52})
+
+    Shockwave(holder, UDim2.fromScale(0.3, 0.3), UDim2.new(1, 60, 1, 60), 0, 0.7)
+    Tween(card, 0.4, {GroupTransparency = 0})
+    Tween(cardScale, 0.6, {Scale = 1}, Enum.EasingStyle.Back)
+    Tween(holder, 0.6, {Position = UDim2.fromScale(0.5, 0.5)}, Enum.EasingStyle.Back)
+
+    local steps = {"Initializing core...", "Igniting embers...", "Reading config...", "Building interface...", "Ready!"}
+    local duration, elapsed = 2.6, 0
+    local lastStep = 1
+
+    while elapsed < duration and Alive do
+        local dt = RunService.Heartbeat:Wait()
+        elapsed += dt
+        local a = math.min(elapsed / duration, 1)
+        local eased = 1 - (1 - a) ^ 3
+        barFill.Size = UDim2.fromScale(eased, 1)
+        percent.Text = math.floor(eased * 100) .. "%"
+        local step = math.min(#steps, math.floor(a * #steps) + 1)
+        if step ~= lastStep then
+            lastStep = step
+            status.Text = steps[step]
+            Sparks(card, UDim2.new(0.1 + 0.8 * eased, 0, 0, 126), 5, 22)
+        end
+        ringGradient.Rotation = (elapsed * 360) % 360
+        innerGradient.Rotation = (elapsed * 120) % 360
+        shimmerGradient.Offset = Vector2.new(((elapsed * 0.9) % 2.4) - 1.2, 0)
+    end
+    if not Alive then return end
+
+    barFill.Size = UDim2.fromScale(1, 1)
+    percent.Text = "100%"
+    status.Text = "Ready!"
+    Tween(status, 0.3, {TextColor3 = Theme.Success})
+    Shine(card, 14, 0.6)
+    task.wait(0.35)
+
+    Shockwave(holder, UDim2.new(1, 0, 1, 0), UDim2.new(1, 120, 1, 120), 0, 0.5)
+    Sparks(holder, UDim2.fromScale(0.5, 0.5), 18, 150)
+    Tween(card, 0.35, {GroupTransparency = 1})
+    Tween(cardScale, 0.35, {Scale = 0.6}, Enum.EasingStyle.Back, Enum.EasingDirection.In)
+    Tween(overlay, 0.45, {BackgroundTransparency = 1})
+    task.wait(0.45)
+    overlay:Destroy()
+    onDone()
+end
+
+local function Start()
+    FloatBtn.Visible = IsMobile
+    task.spawn(ToggleWindow)
+    task.delay(0.6, function()
+        if not Alive then return end
+        Notify("Void System " .. VERSION, IsMobile and "Tap the floating button to toggle the menu" or ("Press " .. Config.ToggleKey .. " to toggle the menu"), Theme.Accent, 4)
+    end)
+end
+
+if not Config.HasLoadedBefore then
+    task.spawn(RunLoader, function()
+        Config.HasLoadedBefore = true
+        SaveConfig()
+        Start()
+    end)
+else
+    Start()
+end
