@@ -7,7 +7,7 @@ local SoundService = game:GetService("SoundService")
 local Debris = game:GetService("Debris")
 
 local GUI_NAME = "BypassVoidUI"
-local VERSION = "V2.2"
+local VERSION = "V2.3"
 local FOLDER = "VoidSystem_Data"
 local CONFIG_FILE = FOLDER .. "/Configs/Bypass_Config.json"
 local ICON_URL = "https://raw.githubusercontent.com/JooJxNinja/KURANOVAV-ID/refs/heads/main/file_000000002918720ea92188a1836db5bf.png"
@@ -646,6 +646,13 @@ local Flash = New("Frame", {
     BackgroundTransparency = 1,
     BorderSizePixel = 0,
     ZIndex = 9,
+    Parent = Body,
+})
+
+local ClickLayer = New("Frame", {
+    Size = UDim2.fromScale(1, 1),
+    BackgroundTransparency = 1,
+    ZIndex = 12,
     Parent = Body,
 })
 
@@ -1429,6 +1436,22 @@ end)
 
 local targetPos = Holder.Position
 
+local function ClampWindowPos(position)
+    local screen = ScreenGui.AbsoluteSize
+    if screen.X <= 0 or screen.Y <= 0 then
+        return position
+    end
+    local margin = 4
+    local factor = ResponsiveScale.Scale
+    local width = Holder.Size.X.Offset * factor
+    local height = Holder.Size.Y.Offset * factor
+    local x = position.X.Scale * screen.X + position.X.Offset
+    local y = position.Y.Scale * screen.Y + position.Y.Offset
+    x = math.clamp(x, width / 2 + margin, math.max(width / 2 + margin, screen.X - width / 2 - margin))
+    y = math.clamp(y, margin, math.max(margin, screen.Y - height - margin))
+    return UDim2.new(position.X.Scale, x - position.X.Scale * screen.X, position.Y.Scale, y - position.Y.Scale * screen.Y)
+end
+
 local function SaveWindowPos()
     Config.WindowPos = {
         XScale = targetPos.X.Scale,
@@ -1616,12 +1639,12 @@ end)
 Connect(UserInputService.InputChanged, function(input)
     if windowDragging and IsMove(input) then
         local delta = input.Position - dragStartInput
-        targetPos = UDim2.new(
+        targetPos = ClampWindowPos(UDim2.new(
             dragStartPos.X.Scale,
             dragStartPos.X.Offset + delta.X,
             dragStartPos.Y.Scale,
             dragStartPos.Y.Offset + delta.Y
-        )
+        ))
     end
 end)
 
@@ -1678,6 +1701,14 @@ end)
 
 local floatDragging, floatStart, floatStartPos, floatMoved = false, nil, nil, 0
 
+local function ClampFloat(x, y)
+    local screen = ScreenGui.AbsoluteSize
+    if screen.X <= 0 or screen.Y <= 0 then
+        return x, y
+    end
+    return math.clamp(x, 4, math.max(4, screen.X - 62)), math.clamp(y, 4, math.max(4, screen.Y - 62))
+end
+
 Connect(FloatIcon.InputBegan, function(input)
     if not IsClick(input) then
         return
@@ -1692,7 +1723,8 @@ Connect(UserInputService.InputChanged, function(input)
     if floatDragging and IsMove(input) then
         local delta = input.Position - floatStart
         floatMoved = math.max(floatMoved, delta.Magnitude)
-        FloatBtn.Position = UDim2.fromOffset(floatStartPos.X.Offset + delta.X, floatStartPos.Y.Offset + delta.Y)
+        local x, y = ClampFloat(floatStartPos.X.Offset + delta.X, floatStartPos.Y.Offset + delta.Y)
+        FloatBtn.Position = UDim2.fromOffset(x, y)
     end
 end)
 
@@ -1736,6 +1768,85 @@ Connect(UserInputService.InputBegan, function(input, gameProcessed)
     end
 end)
 
+local pointerDown = false
+local lastTrail = 0
+
+local function PointerInsideWindow(position)
+    local origin, size = Body.AbsolutePosition, Body.AbsoluteSize
+    return position.X >= origin.X and position.X <= origin.X + size.X and position.Y >= origin.Y and position.Y <= origin.Y + size.Y
+end
+
+local function ToWindowSpace(position)
+    local factor = ResponsiveScale.Scale * OpenScale.Scale
+    local origin = Body.AbsolutePosition
+    return UDim2.fromOffset((position.X - origin.X) / factor, (position.Y - origin.Y) / factor)
+end
+
+local function ClickEffect(position)
+    local at = ToWindowSpace(position)
+    Shockwave(ClickLayer, UDim2.fromOffset(6, 6), UDim2.fromOffset(72, 72), {Circle = true, Position = at, Duration = 0.5, Thickness = 2, ZIndex = 13})
+    Shockwave(ClickLayer, UDim2.fromOffset(4, 4), UDim2.fromOffset(42, 42), {
+        Circle = true,
+        Position = at,
+        Duration = 0.35,
+        Thickness = 1.5,
+        Color = Theme.FireOrange,
+        ZIndex = 13,
+    })
+    local core = New("Frame", {
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = at,
+        Size = UDim2.fromOffset(12, 12),
+        BackgroundColor3 = Theme.White,
+        BorderSizePixel = 0,
+        ZIndex = 14,
+        Parent = ClickLayer,
+    }, {Round()})
+    Tween(core, 0.4, {Size = UDim2.fromOffset(0, 0), BackgroundTransparency = 1})
+    Debris:AddItem(core, 0.45)
+    Sparks(ClickLayer, at, 8, 38, 14)
+end
+
+local function TrailEmber(position)
+    local at = ToWindowSpace(position)
+    local size = math.random(3, 5)
+    local ember = New("Frame", {
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = at,
+        Size = UDim2.fromOffset(size, size),
+        BackgroundColor3 = FireColor(math.random() * 0.5),
+        BorderSizePixel = 0,
+        ZIndex = 14,
+        Parent = ClickLayer,
+    }, {Round()})
+    Tween(ember, 0.55, {
+        Position = at + UDim2.fromOffset((math.random() - 0.5) * 20, -14 - math.random() * 16),
+        Size = UDim2.fromOffset(0, 0),
+        BackgroundTransparency = 1,
+    }, Enum.EasingStyle.Quad)
+    Debris:AddItem(ember, 0.6)
+end
+
+Connect(UserInputService.InputBegan, function(input)
+    if IsClick(input) and Holder.Visible and PointerInsideWindow(input.Position) then
+        pointerDown = true
+        ClickEffect(input.Position)
+    end
+end)
+
+Connect(UserInputService.InputChanged, function(input)
+    if pointerDown and IsMove(input) and Holder.Visible and os.clock() - lastTrail > 0.03 and PointerInsideWindow(input.Position) then
+        lastTrail = os.clock()
+        TrailEmber(input.Position)
+    end
+end)
+
+Connect(UserInputService.InputEnded, function(input)
+    if IsClick(input) then
+        pointerDown = false
+    end
+end)
+
 local clock, fpsFrames, fpsTimer = 0, 0, 0
 
 Connect(RunService.Heartbeat, function(dt)
@@ -1746,6 +1857,18 @@ Connect(RunService.Heartbeat, function(dt)
     FloatGradient.Rotation = rotation
     AvatarGradient.Rotation = rotation
     IconStrokeGradient.Rotation = -rotation
+
+    if FloatBtn.Visible and not floatDragging then
+        local absolute = FloatBtn.AbsolutePosition
+        local x, y = ClampFloat(absolute.X, absolute.Y)
+        if math.abs(x - absolute.X) > 0.5 or math.abs(y - absolute.Y) > 0.5 then
+            FloatBtn.Position = UDim2.fromOffset(x, y)
+        end
+    end
+
+    if Holder.Visible then
+        targetPos = ClampWindowPos(targetPos)
+    end
 
     if Holder.Position ~= targetPos then
         local position = Holder.Position:Lerp(targetPos, math.min(1, dt * 18))
@@ -1802,6 +1925,13 @@ Connect(RunService.Heartbeat, function(dt)
 end)
 
 local function RunLoader(onReveal)
+    local screen = ScreenGui.AbsoluteSize
+    if screen.X <= 0 or screen.Y <= 0 then
+        screen = Vector2.new(1280, 720)
+    end
+    local sceneScale = math.clamp(math.min(screen.X / 760, screen.Y / 560), 0.5, 1)
+    local maxRadius = math.max(screen.X, screen.Y) / sceneScale * 0.62
+
     local overlay = New("Frame", {
         Size = UDim2.new(1, 0, 1, 80),
         Position = UDim2.fromOffset(0, -80),
@@ -1810,157 +1940,299 @@ local function RunLoader(onReveal)
         ZIndex = 50,
         Parent = ScreenGui,
     })
-    local floorGlow = New("Frame", {
-        Size = UDim2.fromScale(1, 1),
-        BackgroundColor3 = Theme.White,
-        BackgroundTransparency = 1,
-        BorderSizePixel = 0,
-        ZIndex = 50,
-        Parent = overlay,
-    })
-    local floorGradient = New("UIGradient", {
-        Rotation = 90,
-        Color = ColorSequence.new({CK(0, Theme.FireDark), CK(0.7, Theme.FireRed), CK(1, Theme.FireOrange)}),
-        Transparency = NumberSequence.new({KP(0, 1), KP(0.6, 0.92), KP(1, 0.45)}),
-        Parent = floorGlow,
-    })
 
-    local emberLayer = New("Frame", {
-        Size = UDim2.fromScale(1, 1),
-        BackgroundTransparency = 1,
-        ZIndex = 51,
-        Parent = overlay,
-    })
-    local embers = {}
-    for _ = 1, 50 do
-        local ember = NewEmber(emberLayer, 51)
-        ResetEmber(ember, true, 1.4)
-        table.insert(embers, ember)
+    local function Nebula(position, size, color)
+        return New("ImageLabel", {
+            AnchorPoint = Vector2.new(0.5, 0.5),
+            Position = position,
+            Size = UDim2.fromOffset(size, size * 0.75),
+            BackgroundTransparency = 1,
+            Image = SHADOW_IMAGE,
+            ImageColor3 = color,
+            ImageTransparency = 1,
+            ScaleType = Enum.ScaleType.Slice,
+            SliceCenter = Rect.new(49, 49, 450, 450),
+            ZIndex = 50,
+            Parent = overlay,
+        })
     end
+    local nebulaA = Nebula(UDim2.fromScale(0.3, 0.55), 900, Color3.fromRGB(110, 0, 45))
+    local nebulaB = Nebula(UDim2.fromScale(0.72, 0.4), 800, Color3.fromRGB(55, 0, 100))
 
     local stage = New("Frame", {
         AnchorPoint = Vector2.new(0.5, 0.5),
-        Position = UDim2.new(0.5, 0, 0.5, 0),
-        Size = UDim2.fromOffset(240, 240),
+        Position = UDim2.new(0.5, 0, 0.5, 30),
+        Size = UDim2.fromOffset(0, 0),
         BackgroundTransparency = 1,
         ZIndex = 52,
         Parent = overlay,
     })
-    local stageScale = New("UIScale", {Scale = math.clamp(GetResponsiveScale() + 0.1, 0.65, 1), Parent = stage})
-    local stageOffset = New("Frame", {
-        AnchorPoint = Vector2.new(0.5, 0.5),
-        Position = UDim2.new(0.5, 0, 0.5, -40),
-        Size = UDim2.fromScale(1, 1),
-        BackgroundTransparency = 1,
-        ZIndex = 52,
-        Parent = stage,
-    })
+    New("UIScale", {Scale = sceneScale, Parent = stage})
+
+    local function Dot(size, color, zIndex)
+        return New("Frame", {
+            AnchorPoint = Vector2.new(0.5, 0.5),
+            Position = UDim2.fromOffset(0, 0),
+            Size = UDim2.fromOffset(size, size),
+            BackgroundColor3 = color,
+            BorderSizePixel = 0,
+            ZIndex = zIndex,
+            Parent = stage,
+        }, {Round()})
+    end
+
+    local stars = {}
+    for index = 1, 70 do
+        local star = {
+            Obj = Dot(math.random(1, 3), Theme.White, 51),
+            Angle = math.random() * math.pi * 2,
+            Radius = 140 + math.random() * (maxRadius - 140),
+            Phase = math.random() * math.pi * 2,
+        }
+        star.Obj.BackgroundTransparency = 1
+        stars[index] = star
+    end
 
     local halo = New("ImageLabel", {
         AnchorPoint = Vector2.new(0.5, 0.5),
-        Position = UDim2.fromScale(0.5, 0.5),
-        Size = UDim2.fromOffset(230, 230),
+        Position = UDim2.fromOffset(0, 0),
+        Size = UDim2.fromOffset(440, 330),
         BackgroundTransparency = 1,
         Image = SHADOW_IMAGE,
-        ImageColor3 = Theme.Accent,
+        ImageColor3 = Theme.FireRed,
         ImageTransparency = 1,
         ScaleType = Enum.ScaleType.Slice,
         SliceCenter = Rect.new(49, 49, 450, 450),
         ZIndex = 52,
-        Parent = stageOffset,
+        Parent = stage,
     })
 
-    local function Ring(size, thickness, color, arc, speed)
+    local function Jet(direction)
+        local jet = New("Frame", {
+            AnchorPoint = Vector2.new(0.5, direction > 0 and 0 or 1),
+            Position = UDim2.fromOffset(0, 0),
+            Size = UDim2.fromOffset(4, 0),
+            BackgroundColor3 = Theme.White,
+            BorderSizePixel = 0,
+            ZIndex = 53,
+            Parent = stage,
+        }, {Round()})
+        New("UIGradient", {
+            Rotation = 90,
+            Color = ColorSequence.new({CK(0, Theme.FireYellow), CK(1, Theme.AccentDark)}),
+            Transparency = direction > 0
+                and NumberSequence.new({KP(0, 0.1), KP(1, 1)})
+                or NumberSequence.new({KP(0, 1), KP(1, 0.1)}),
+            Parent = jet,
+        })
+        return jet
+    end
+    local jetUp, jetDown = Jet(-1), Jet(1)
+
+    local function Circle(size, thickness, zIndex, speedKey)
         local frame = New("Frame", {
             AnchorPoint = Vector2.new(0.5, 0.5),
-            Position = UDim2.fromScale(0.5, 0.5),
+            Position = UDim2.fromOffset(0, 0),
             Size = UDim2.fromOffset(size, size),
-            BackgroundTransparency = 1,
-            ZIndex = 53,
-            Parent = stageOffset,
+            BackgroundColor3 = Theme.Black,
+            BackgroundTransparency = speedKey and 1 or 0,
+            ZIndex = zIndex,
+            Parent = stage,
         }, {Round()})
         local scale = New("UIScale", {Scale = 0, Parent = frame})
-        local ringStroke = New("UIStroke", {Thickness = thickness, Color = color, Parent = frame})
-        local gradient = New("UIGradient", {Transparency = arc, Parent = ringStroke})
-        return {Scale = scale, Gradient = gradient, Speed = speed}
+        local ringStroke = New("UIStroke", {Thickness = thickness, Color = Theme.White, Parent = frame})
+        local gradient = New("UIGradient", {Color = FireSequence, Parent = ringStroke})
+        return {Frame = frame, Scale = scale, Gradient = gradient, Stroke = ringStroke}
     end
 
-    local rings = {
-        Ring(210, 2, Theme.Accent, NumberSequence.new({KP(0, 0), KP(0.3, 0.2), KP(0.5, 1), KP(1, 1)}), 70),
-        Ring(172, 3, Theme.FireOrange, NumberSequence.new({KP(0, 1), KP(0.4, 1), KP(0.5, 0), KP(0.75, 0.5), KP(1, 1)}), -130),
-        Ring(136, 1.5, Theme.White, NumberSequence.new({KP(0, 0.2), KP(0.15, 1), KP(0.5, 0.2), KP(0.65, 1), KP(1, 0.2)}), 210),
-        Ring(108, 2, Theme.FireYellow, NumberSequence.new({KP(0, 0), KP(0.12, 1), KP(0.88, 1), KP(1, 0)}), -300),
-    }
+    local lensOuter = Circle(210, 4, 53, true)
+    local lensInner = Circle(150, 3, 53, true)
+    local horizon = Circle(112, 3, 56, false)
 
-    local orbitDots = {}
-    for index = 1, 3 do
-        local dot = New("Frame", {
-            AnchorPoint = Vector2.new(0.5, 0.5),
-            Size = UDim2.fromOffset(7, 7),
-            BackgroundColor3 = FireColor((index - 1) * 0.3),
-            ZIndex = 54,
-            Parent = stageOffset,
-        }, {Round()})
-        table.insert(orbitDots, {Obj = dot, Scale = New("UIScale", {Scale = 0, Parent = dot})})
+    local tilt = math.rad(-12)
+    local tiltCos, tiltSin = math.cos(tilt), math.sin(tilt)
+    local diskParticles = {}
+    for index = 1, 170 do
+        local radius = 62 + math.random() ^ 1.6 * 150
+        local t = (radius - 62) / 150
+        local size = math.random(2, 4)
+        diskParticles[index] = {
+            Obj = Dot(size, FireColor(t * 0.85), 54),
+            Radius = radius,
+            Angle = math.random() * math.pi * 2,
+            Speed = 3.2 * (62 / radius) ^ 1.4,
+            Jitter = (math.random() - 0.5) * 7,
+            Front = false,
+        }
+        diskParticles[index].Obj.BackgroundTransparency = 1
     end
 
-    local core = New("Frame", {
+    local dragonSegments = 36
+    local spacing = 0.0105
+    local pathWidth = screen.X / sceneScale + 340
+    local pathAmplitude = 105
+
+    local function WarpPoint(x, y)
+        local distanceSquared = x * x + y * y
+        local pull = 0.3 * math.exp(-distanceSquared / (160 * 160))
+        local angle = pull * 0.8
+        local cosine, sine = math.cos(angle), math.sin(angle)
+        local factor = 1 - pull * 0.5
+        return (x * cosine - y * sine) * factor, (x * sine + y * cosine) * factor
+    end
+
+    local function SamplePath(u, clock)
+        local x = (u - 0.5) * pathWidth
+        local y = math.cos(u * math.pi * 3) * pathAmplitude + math.sin(u * math.pi * 11 - clock * 6) * 9
+        return WarpPoint(x, y)
+    end
+
+    local segments = {}
+    for index = 0, dragonSegments - 1 do
+        local t = index / (dragonSegments - 1)
+        local size = index == 0 and 28 or (8 + 16 * (1 - t) ^ 0.9)
+        local color = index == 0 and Color3.fromRGB(255, 170, 70) or Color3.fromRGB(205, 30, 50):Lerp(Color3.fromRGB(60, 0, 15), t)
+        local body = Dot(size, color, 100 - index)
+        body.Visible = false
+        New("UIStroke", {Color = Theme.FireOrange, Thickness = 1.5, Transparency = 0.2 + t * 0.6, Parent = body})
+        local spine
+        if index >= 2 and index <= dragonSegments - 3 and index % 2 == 0 then
+            spine = New("Frame", {
+                AnchorPoint = Vector2.new(0.5, 1),
+                Size = UDim2.fromOffset(3, 5 + size * 0.55),
+                BackgroundColor3 = Theme.FireYellow:Lerp(Theme.FireOrange, t),
+                BorderSizePixel = 0,
+                Visible = false,
+                ZIndex = 101 - index,
+                Parent = stage,
+            }, {Corner(2)})
+        end
+        segments[index + 1] = {Obj = body, Spine = spine, Size = size, X = 0, Y = 0, Tx = 1, Ty = 0}
+    end
+
+    local function Feather(length, color, transparency, zIndex)
+        return New("Frame", {
+            AnchorPoint = Vector2.new(0.5, 1),
+            Size = UDim2.fromOffset(4, length),
+            BackgroundColor3 = color,
+            BackgroundTransparency = transparency,
+            BorderSizePixel = 0,
+            Visible = false,
+            ZIndex = zIndex,
+            Parent = stage,
+        }, {Corner(2)})
+    end
+
+    local wings = {}
+    for index = 1, 7 do
+        local length = 74 - math.abs(index - 3) * 8
+        table.insert(wings, {
+            Obj = Feather(length, Theme.FireOrange:Lerp(Theme.FireRed, index / 7), 0.2, 59),
+            Index = index,
+            Source = 5,
+            Scale = 1,
+            Phase = 0,
+            Fan = 10,
+            Offset = -18,
+        })
+    end
+    for index = 1, 6 do
+        local length = (74 - math.abs(index - 3) * 8) * 0.7
+        table.insert(wings, {
+            Obj = Feather(length, Theme.FireRed:Lerp(Theme.FireDark, index / 6), 0.5, 58),
+            Index = index,
+            Source = 8,
+            Scale = 0.7,
+            Phase = 0.8,
+            Fan = 11,
+            Offset = -30,
+        })
+    end
+
+    local headHalo = New("ImageLabel", {
         AnchorPoint = Vector2.new(0.5, 0.5),
-        Position = UDim2.fromScale(0.5, 0.5),
-        Size = UDim2.fromOffset(76, 76),
-        BackgroundColor3 = Theme.Bg,
-        ZIndex = 55,
-        Parent = stageOffset,
-    }, {Round()})
-    local coreScale = New("UIScale", {Scale = 0, Parent = core})
-    local coreStroke = New("UIStroke", {Thickness = 3, Color = Theme.White, Parent = core})
-    local coreGradient = New("UIGradient", {Color = FireSequence, Parent = coreStroke})
-    New("ImageLabel", {
-        Size = UDim2.new(1, -16, 1, -16),
-        Position = UDim2.fromOffset(8, 8),
+        Size = UDim2.fromOffset(100, 100),
         BackgroundTransparency = 1,
-        Image = IconAssetId,
-        ZIndex = 56,
-        Parent = core,
-    }, {Round()})
+        Image = SHADOW_IMAGE,
+        ImageColor3 = Theme.FireOrange,
+        ImageTransparency = 0.55,
+        ScaleType = Enum.ScaleType.Slice,
+        SliceCenter = Rect.new(49, 49, 450, 450),
+        Visible = false,
+        ZIndex = 57,
+        Parent = stage,
+    })
+    local snout = New("Frame", {
+        AnchorPoint = Vector2.new(0, 0.5),
+        Size = UDim2.fromOffset(22, 13),
+        BackgroundColor3 = Color3.fromRGB(255, 150, 60),
+        BorderSizePixel = 0,
+        Visible = false,
+        ZIndex = 118,
+        Parent = stage,
+    }, {Corner(6), Stroke(Theme.FireYellow, 1.5, 0.2)})
+    local function Horn()
+        return New("Frame", {
+            AnchorPoint = Vector2.new(0.5, 1),
+            Size = UDim2.fromOffset(4, 20),
+            BackgroundColor3 = Theme.FireYellow,
+            BorderSizePixel = 0,
+            Visible = false,
+            ZIndex = 117,
+            Parent = stage,
+        }, {Corner(2)})
+    end
+    local hornTop, hornBottom = Horn(), Horn()
+    local eye = Dot(7, Theme.White, 125)
+    eye.Visible = false
+    New("UIStroke", {Color = Theme.FireYellow, Thickness = 2, Parent = eye})
 
     local info = New("CanvasGroup", {
         AnchorPoint = Vector2.new(0.5, 0),
-        Position = UDim2.new(0.5, 0, 0.5, 110),
-        Size = UDim2.fromOffset(300, 100),
+        Position = UDim2.fromOffset(0, 140),
+        Size = UDim2.fromOffset(300, 110),
         BackgroundTransparency = 1,
         GroupTransparency = 1,
-        ZIndex = 52,
+        ZIndex = 200,
         Parent = stage,
     })
-    local loaderTitle = Label(info, "VOID SYSTEM", Enum.Font.Arcade, 22, Theme.White, UDim2.new(), UDim2.new(1, 0, 0, 26), {
+    New("ImageLabel", {
+        AnchorPoint = Vector2.new(0.5, 0),
+        Position = UDim2.new(0.5, 0, 0, 0),
+        Size = UDim2.fromOffset(28, 28),
+        BackgroundTransparency = 1,
+        Image = IconAssetId,
+        ZIndex = 201,
+        Parent = info,
+    }, {Round()})
+    local loaderTitle = Label(info, "VOID SYSTEM", Enum.Font.Arcade, 20, Theme.White, UDim2.fromOffset(0, 32), UDim2.new(1, 0, 0, 22), {
         TextXAlignment = Enum.TextXAlignment.Center,
         TextStrokeColor3 = Theme.Accent,
         TextStrokeTransparency = 0.6,
-        ZIndex = 53,
+        ZIndex = 201,
     })
     local loaderTitleGradient = New("UIGradient", {
         Color = ColorSequence.new({CK(0, Theme.White), CK(0.45, Theme.FireOrange), CK(0.55, Theme.Accent), CK(1, Theme.White)}),
         Parent = loaderTitle,
     })
-    Label(info, "BYPASS  •  " .. VERSION, Enum.Font.GothamBold, 10, Theme.SubText, UDim2.fromOffset(0, 28), UDim2.new(1, 0, 0, 12), {
+    Label(info, "BYPASS  •  " .. VERSION, Enum.Font.GothamBold, 10, Theme.SubText, UDim2.fromOffset(0, 55), UDim2.new(1, 0, 0, 12), {
         TextXAlignment = Enum.TextXAlignment.Center,
-        ZIndex = 53,
+        ZIndex = 201,
     })
 
     local barBack = New("Frame", {
         AnchorPoint = Vector2.new(0.5, 0),
-        Position = UDim2.new(0.5, 0, 0, 54),
+        Position = UDim2.new(0.5, 0, 0, 76),
         Size = UDim2.fromOffset(260, 6),
         BackgroundColor3 = Theme.SurfaceHi,
         ClipsDescendants = true,
-        ZIndex = 53,
+        ZIndex = 201,
         Parent = info,
     }, {Round()})
     local barFill = New("Frame", {
         Size = UDim2.fromScale(0, 1),
         BackgroundColor3 = Theme.White,
-        ZIndex = 54,
+        ZIndex = 202,
         Parent = barBack,
     }, {
         Round(),
@@ -1969,17 +2241,17 @@ local function RunLoader(onReveal)
     local barShimmer = New("Frame", {
         Size = UDim2.fromScale(1, 1),
         BackgroundColor3 = Theme.White,
-        ZIndex = 55,
+        ZIndex = 203,
         Parent = barFill,
     }, {Round()})
     local barShimmerGradient = New("UIGradient", {
         Transparency = NumberSequence.new({KP(0, 1), KP(0.5, 0.3), KP(1, 1)}),
         Parent = barShimmer,
     })
-    local status = Label(info, "", Enum.Font.Gotham, 11, Theme.SubText, UDim2.new(0.5, -130, 0, 66), UDim2.fromOffset(200, 14), {ZIndex = 53})
-    local percent = Label(info, "0%", Enum.Font.Code, 11, Theme.FireOrange, UDim2.new(0.5, 70, 0, 66), UDim2.fromOffset(60, 14), {
+    local status = Label(info, "", Enum.Font.Gotham, 11, Theme.SubText, UDim2.new(0.5, -130, 0, 88), UDim2.fromOffset(200, 14), {ZIndex = 201})
+    local percent = Label(info, "0%", Enum.Font.Code, 11, Theme.FireOrange, UDim2.new(0.5, 70, 0, 88), UDim2.fromOffset(60, 14), {
         TextXAlignment = Enum.TextXAlignment.Right,
-        ZIndex = 53,
+        ZIndex = 201,
     })
 
     local flash = New("Frame", {
@@ -1991,91 +2263,237 @@ local function RunLoader(onReveal)
         Parent = overlay,
     })
 
-    local loaderClock = 0
-    local streakTimer = 0
-    local orbitScale = 1
+    local loaderClock, emberTimer = 0, 0
+    local starFade, diskGrow, spin, spinTarget, shake = 0, 0, 1, 1, 0
+    local starsOn, diskOn, diskCollapse = false, false, false
+    local dragonActive, dragonStart, dragonDuration = false, 0, 3.8
+
+    local function HideDragon()
+        for _, segment in ipairs(segments) do
+            segment.Obj.Visible = false
+            if segment.Spine then
+                segment.Spine.Visible = false
+            end
+        end
+        for _, feather in ipairs(wings) do
+            feather.Obj.Visible = false
+        end
+        headHalo.Visible, snout.Visible, hornTop.Visible, hornBottom.Visible, eye.Visible = false, false, false, false, false
+    end
+
+    local function UpdateDragon(progress, clock)
+        for index = 0, dragonSegments - 1 do
+            local segment = segments[index + 1]
+            local u = progress - index * spacing
+            if u < 0 or u > 1 then
+                segment.Obj.Visible = false
+                segment.Hidden = true
+                if segment.Spine then
+                    segment.Spine.Visible = false
+                end
+            else
+                local x, y = SamplePath(u, clock)
+                local x2, y2 = SamplePath(u + 0.004, clock)
+                local tx, ty = x2 - x, y2 - y
+                local length = math.sqrt(tx * tx + ty * ty)
+                if length < 0.001 then
+                    length = 1
+                end
+                tx, ty = tx / length, ty / length
+                segment.X, segment.Y, segment.Tx, segment.Ty, segment.Hidden = x, y, tx, ty, false
+                segment.Obj.Visible = true
+                segment.Obj.Position = UDim2.fromOffset(x, y)
+                if segment.Spine then
+                    local nx, ny = ty, -tx
+                    segment.Spine.Visible = true
+                    segment.Spine.Position = UDim2.fromOffset(x + nx * segment.Size / 2, y + ny * segment.Size / 2)
+                    segment.Spine.Rotation = math.deg(math.atan2(nx, -ny))
+                end
+            end
+        end
+
+        for _, feather in ipairs(wings) do
+            local source = segments[feather.Source]
+            if source.Hidden then
+                feather.Obj.Visible = false
+            else
+                local nx, ny = source.Ty, -source.Tx
+                local normalAngle = math.deg(math.atan2(nx, -ny))
+                local swing = math.sin(clock * 7 + feather.Phase)
+                feather.Obj.Visible = true
+                feather.Obj.Position = UDim2.fromOffset(source.X + nx * source.Size * 0.3, source.Y + ny * source.Size * 0.3)
+                feather.Obj.Rotation = normalAngle + feather.Offset - (feather.Index - 1) * feather.Fan + swing * (30 - feather.Index * 2) * feather.Scale
+            end
+        end
+
+        local head = segments[1]
+        if head.Hidden then
+            headHalo.Visible, snout.Visible, hornTop.Visible, hornBottom.Visible, eye.Visible = false, false, false, false, false
+            return nil
+        end
+        local nx, ny = head.Ty, -head.Tx
+        local forwardAngle = math.deg(math.atan2(head.Tx, -head.Ty))
+        headHalo.Visible, snout.Visible, hornTop.Visible, hornBottom.Visible, eye.Visible = true, true, true, true, true
+        headHalo.Position = UDim2.fromOffset(head.X, head.Y)
+        snout.Position = UDim2.fromOffset(head.X + head.Tx * 10, head.Y + head.Ty * 10)
+        snout.Rotation = math.deg(math.atan2(head.Ty, head.Tx))
+        hornTop.Position = UDim2.fromOffset(head.X + nx * 9 - head.Tx * 3, head.Y + ny * 9 - head.Ty * 3)
+        hornTop.Rotation = forwardAngle - 130
+        hornBottom.Position = UDim2.fromOffset(head.X - nx * 9 - head.Tx * 3, head.Y - ny * 9 - head.Ty * 3)
+        hornBottom.Rotation = forwardAngle + 130
+        eye.Position = UDim2.fromOffset(head.X + head.Tx * 6 + nx * 5, head.Y + head.Ty * 6 + ny * 5)
+        return head
+    end
+
     local loop = Connect(RunService.Heartbeat, function(dt)
         loaderClock += dt
-        streakTimer += dt
+        emberTimer += dt
 
-        for _, ring in ipairs(rings) do
-            ring.Gradient.Rotation = (loaderClock * ring.Speed) % 360
+        spin += (spinTarget - spin) * math.min(1, dt * 3)
+        if starsOn then
+            starFade = math.min(1, starFade + dt * 1.2)
         end
-        coreGradient.Rotation = (loaderClock * 160) % 360
+        if diskOn then
+            diskGrow = diskCollapse and math.max(0, diskGrow - dt * 1.6) or math.min(1, diskGrow + dt * 1.3)
+        end
+
         loaderTitleGradient.Offset = Vector2.new(((loaderClock * 0.6) % 2) - 1, 0)
         barShimmerGradient.Offset = Vector2.new(((loaderClock * 0.9) % 2.4) - 1.2, 0)
-        floorGradient.Offset = Vector2.new(0, math.noise(loaderClock * 2, 4.2) * 0.1)
-        halo.Size = UDim2.fromOffset(230 + math.sin(loaderClock * 3) * 14, 230 + math.sin(loaderClock * 3) * 14)
+        lensOuter.Gradient.Rotation = (loaderClock * 90 * spin) % 360
+        lensInner.Gradient.Rotation = (-loaderClock * 140 * spin) % 360
+        horizon.Gradient.Rotation = (loaderClock * 220 * spin) % 360
+        halo.Size = UDim2.fromOffset(440 + math.sin(loaderClock * 2.4) * 22, 330 + math.sin(loaderClock * 2.4) * 16)
+        nebulaA.Position = UDim2.fromScale(0.3 + math.sin(loaderClock * 0.3) * 0.03, 0.55 + math.cos(loaderClock * 0.25) * 0.03)
+        nebulaB.Position = UDim2.fromScale(0.72 + math.cos(loaderClock * 0.27) * 0.03, 0.4 + math.sin(loaderClock * 0.33) * 0.03)
 
-        for index, dot in ipairs(orbitDots) do
-            local angle = loaderClock * 2.4 + (index - 1) * (math.pi * 2 / 3)
-            local radius = 120 * orbitScale
-            dot.Obj.Position = UDim2.new(0.5, math.cos(angle) * radius, 0.5, math.sin(angle) * radius)
+        local jetLength = (90 + math.sin(loaderClock * 5) * 18) * diskGrow * diskGrow
+        jetUp.Size = UDim2.fromOffset(4, jetLength)
+        jetDown.Size = UDim2.fromOffset(4, jetLength)
+
+        local grow = 1 - (1 - diskGrow) ^ 3
+        for _, particle in ipairs(diskParticles) do
+            particle.Angle += dt * particle.Speed * spin
+            local sine = math.sin(particle.Angle)
+            local radius = particle.Radius * grow
+            local x = radius * math.cos(particle.Angle)
+            local y = radius * sine * 0.22 + particle.Jitter * grow
+            particle.Obj.Position = UDim2.fromOffset(x * tiltCos - y * tiltSin, x * tiltSin + y * tiltCos)
+            local front = sine > 0
+            if front ~= particle.Front then
+                particle.Front = front
+                particle.Obj.ZIndex = front and 57 or 54
+            end
+            local brightness = 0.5 + 0.5 * math.cos(particle.Angle - 0.8)
+            particle.Obj.BackgroundTransparency = math.clamp(1 - grow * (0.35 + brightness * 0.65) * (front and 1 or 0.7), 0, 1)
         end
 
-        UpdateEmbers(embers, dt, loaderClock, 1.4)
+        for _, star in ipairs(stars) do
+            star.Angle += dt * (70 / star.Radius)
+            star.Radius -= dt * (5 + 400000 / (star.Radius * star.Radius))
+            if star.Radius < 78 then
+                star.Radius = maxRadius * (0.6 + math.random() * 0.4)
+                star.Angle = math.random() * math.pi * 2
+            end
+            star.Obj.Position = UDim2.fromOffset(math.cos(star.Angle) * star.Radius, math.sin(star.Angle) * star.Radius)
+            local twinkle = 0.45 + math.sin(loaderClock * 3 + star.Phase) * 0.3
+            star.Obj.BackgroundTransparency = 1 - starFade * twinkle
+            star.Obj.BackgroundColor3 = Theme.White:Lerp(Theme.FireOrange, math.clamp(1 - (star.Radius - 78) / 200, 0, 1))
+        end
 
-        if streakTimer > 0.07 then
-            streakTimer = 0
-            local length = math.random(40, 120)
-            local streak = New("Frame", {
-                Position = UDim2.new(math.random(), 0, 1.05, 0),
-                Size = UDim2.fromOffset(2, length),
-                BackgroundColor3 = FireColor(math.random() * 0.5),
-                BorderSizePixel = 0,
-                ZIndex = 51,
-                Parent = emberLayer,
-            }, {
-                New("UIGradient", {
-                    Rotation = 90,
-                    Transparency = NumberSequence.new({KP(0, 0.2), KP(1, 1)}),
-                }),
-            })
-            local duration = 0.5 + math.random() * 0.5
-            Tween(streak, duration, {Position = UDim2.new(streak.Position.X.Scale, 0, -0.25, 0)}, Enum.EasingStyle.Linear)
-            Debris:AddItem(streak, duration + 0.05)
+        if shake > 0 then
+            stage.Position = UDim2.new(0.5, (math.random() - 0.5) * shake, 0.5, 30 + (math.random() - 0.5) * shake)
+        end
+
+        if dragonActive then
+            local span = 1 + dragonSegments * spacing + 0.05
+            local progress = (loaderClock - dragonStart) / dragonDuration * span - 0.03
+            if progress - (dragonSegments - 1) * spacing > 1 then
+                dragonActive = false
+                HideDragon()
+            else
+                local head = UpdateDragon(progress, loaderClock)
+                if head and emberTimer > 0.025 then
+                    emberTimer = 0
+                    local mouthX, mouthY = head.X + head.Tx * 22, head.Y + head.Ty * 22
+                    local ember = New("Frame", {
+                        AnchorPoint = Vector2.new(0.5, 0.5),
+                        Position = UDim2.fromOffset(mouthX, mouthY),
+                        Size = UDim2.fromOffset(5, 5),
+                        BackgroundColor3 = FireColor(math.random() * 0.4),
+                        BorderSizePixel = 0,
+                        ZIndex = 150,
+                        Parent = stage,
+                    }, {Round()})
+                    local duration = 0.5 + math.random() * 0.5
+                    Tween(ember, duration, {
+                        Position = UDim2.fromOffset(
+                            mouthX + head.Tx * 46 + (math.random() - 0.5) * 36,
+                            mouthY + head.Ty * 46 + (math.random() - 0.5) * 36 - 10
+                        ),
+                        Size = UDim2.fromOffset(0, 0),
+                        BackgroundTransparency = 1,
+                    }, Enum.EasingStyle.Quad)
+                    Debris:AddItem(ember, duration + 0.05)
+                end
+            end
         end
     end)
 
-    Tween(overlay, 0.4, {BackgroundTransparency = 0.15})
-    Tween(floorGlow, 0.8, {BackgroundTransparency = 0})
-    PlaySound(0.7, 0.5)
+    Tween(overlay, 0.5, {BackgroundTransparency = 0})
+    Tween(nebulaA, 1.5, {ImageTransparency = 0.82})
+    Tween(nebulaB, 1.5, {ImageTransparency = 0.86})
+    PlaySound(0.6, 0.5)
+    task.wait(0.4)
 
-    for index, ring in ipairs(rings) do
-        task.delay(0.1 + (index - 1) * 0.09, function()
-            Tween(ring.Scale, 0.7, {Scale = 1}, Enum.EasingStyle.Back)
-        end)
-    end
-    task.wait(0.45)
+    starsOn = true
+    task.wait(0.35)
 
-    PlaySound(1.2)
-    Tween(coreScale, 0.6, {Scale = 1}, Enum.EasingStyle.Back)
-    Tween(halo, 0.6, {ImageTransparency = 0.35})
-    for _, dot in ipairs(orbitDots) do
-        Tween(dot.Scale, 0.5, {Scale = 1}, Enum.EasingStyle.Back)
-    end
-    Shockwave(stageOffset, UDim2.fromOffset(60, 60), UDim2.fromOffset(300, 300), {Circle = true, Duration = 0.8, ZIndex = 57})
-    Shockwave(stageOffset, UDim2.fromOffset(40, 40), UDim2.fromOffset(220, 220), {Circle = true, Duration = 1, Color = Theme.FireOrange, ZIndex = 57, Thickness = 2})
-    Sparks(stageOffset, UDim2.fromScale(0.5, 0.5), 22, 160, 57)
-    task.wait(0.25)
+    PlaySound(0.8, 0.7)
+    Tween(horizon.Scale, 0.9, {Scale = 1}, Enum.EasingStyle.Back)
+    Tween(lensOuter.Scale, 1, {Scale = 1}, Enum.EasingStyle.Back)
+    task.delay(0.12, function()
+        Tween(lensInner.Scale, 1, {Scale = 1}, Enum.EasingStyle.Back)
+    end)
+    Tween(halo, 1, {ImageTransparency = 0.5})
+    diskOn = true
+    Shockwave(stage, UDim2.fromOffset(60, 60), UDim2.fromOffset(520, 520), {Circle = true, Duration = 1.1, ZIndex = 57, Color = Theme.FireOrange})
+    Shockwave(stage, UDim2.fromOffset(40, 40), UDim2.fromOffset(380, 380), {Circle = true, Duration = 0.8, ZIndex = 57, Thickness = 2})
+    Sparks(stage, UDim2.fromOffset(0, 0), 24, 200, 57)
+    task.wait(0.9)
 
-    Tween(info, 0.5, {GroupTransparency = 0, Position = UDim2.new(0.5, 0, 0.5, 90)}, Enum.EasingStyle.Back)
+    Tween(info, 0.6, {GroupTransparency = 0, Position = UDim2.fromOffset(0, 130)}, Enum.EasingStyle.Back)
     Scramble(loaderTitle, "VOID SYSTEM", 0.9)
 
-    local steps = {"Initializing core", "Igniting embers", "Loading assets", "Reading config", "Building interface", "Ready"}
-    local duration, elapsed, lastStep = 2.4, 0, 0
+    local steps = {
+        "Bending spacetime",
+        "Waking the dragon",
+        "Igniting embers",
+        "Loading assets",
+        "Reading config",
+        "Building interface",
+        "Ready",
+    }
+    local duration, elapsed, lastStep = 4.6, 0, 0
+    local dragonLaunched = false
+
     while elapsed < duration and Alive do
         elapsed += RunService.Heartbeat:Wait()
         local alpha = math.min(elapsed / duration, 1)
-        local eased = 1 - (1 - alpha) ^ 3
+        local eased = alpha < 0.5 and 2 * alpha * alpha or 1 - (-2 * alpha + 2) ^ 2 / 2
         barFill.Size = UDim2.fromScale(eased, 1)
         percent.Text = math.floor(eased * 100) .. "%"
         local step = math.min(#steps, math.floor(alpha * #steps) + 1)
         if step ~= lastStep then
             lastStep = step
             Scramble(status, steps[step] .. "...", 0.25)
-            Sparks(info, UDim2.new(0.5, -130 + 260 * eased, 0, 57), 6, 24, 56)
-            PlaySound(1.4 + step * 0.05, 0.25)
+            Sparks(info, UDim2.new(0.5, -130 + 260 * eased, 0, 79), 6, 24, 203)
+            PlaySound(1.3 + step * 0.05, 0.25)
+        end
+        if not dragonLaunched and alpha > 0.1 then
+            dragonLaunched = true
+            dragonStart = loaderClock
+            dragonActive = true
+            PlaySound(0.55, 0.8)
         end
     end
 
@@ -2086,47 +2504,43 @@ local function RunLoader(onReveal)
     barFill.Size = UDim2.fromScale(1, 1)
     percent.Text = "100%"
     Tween(status, 0.3, {TextColor3 = Theme.Success})
-    Tween(coreScale, 0.25, {Scale = 1.25}, Enum.EasingStyle.Back)
-    task.wait(0.3)
-
-    for index = #rings, 1, -1 do
-        task.delay((#rings - index) * 0.06, function()
-            Tween(rings[index].Scale, 0.35, {Scale = 0}, Enum.EasingStyle.Back, Enum.EasingDirection.In)
-        end)
-    end
-    for _, dot in ipairs(orbitDots) do
-        Tween(dot.Scale, 0.3, {Scale = 0}, Enum.EasingStyle.Back, Enum.EasingDirection.In)
-    end
+    spinTarget = 5
+    Tween(halo, 0.8, {ImageTransparency = 0.2})
     task.spawn(function()
         local started = os.clock()
-        while os.clock() - started < 0.35 do
-            orbitScale = 1 - (os.clock() - started) / 0.35
+        while os.clock() - started < 0.8 do
+            shake = (os.clock() - started) / 0.8 * 8
             task.wait()
         end
-        orbitScale = 0
     end)
-    Tween(info, 0.3, {GroupTransparency = 1})
-    Tween(halo, 0.4, {ImageTransparency = 1})
-    task.wait(0.4)
+    task.wait(0.8)
 
-    Tween(coreScale, 0.25, {Scale = 0}, Enum.EasingStyle.Back, Enum.EasingDirection.In)
-    task.wait(0.22)
+    Tween(info, 0.35, {GroupTransparency = 1})
+    diskCollapse = true
+    Tween(lensOuter.Scale, 0.5, {Scale = 1.6}, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
+    Tween(lensInner.Scale, 0.5, {Scale = 1.9}, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
+    Tween(horizon.Scale, 0.75, {Scale = 26}, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
+    Tween(horizon.Stroke, 0.75, {Thickness = 14}, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
+    PlaySound(0.7, 0.9)
+    task.wait(0.7)
 
-    PlaySound(0.9, 0.8)
-    flash.BackgroundTransparency = 0.1
-    Shockwave(stageOffset, UDim2.fromOffset(20, 20), UDim2.fromOffset(900, 900), {Circle = true, Duration = 0.9, ZIndex = 59, Thickness = 5})
-    Shockwave(stageOffset, UDim2.fromOffset(20, 20), UDim2.fromOffset(600, 600), {Circle = true, Duration = 0.7, Color = Theme.FireYellow, ZIndex = 59})
-    Sparks(stageOffset, UDim2.fromScale(0.5, 0.5), 36, 320, 59)
+    shake = 0
+    stage.Position = UDim2.new(0.5, 0, 0.5, 30)
+    PlaySound(0.9, 0.9)
+    flash.BackgroundTransparency = 0
+    Shockwave(overlay, UDim2.fromOffset(20, 20), UDim2.fromOffset(1400, 1400), {Circle = true, Duration = 1, ZIndex = 59, Thickness = 6, Color = Theme.FireYellow, Position = UDim2.new(0.5, 0, 0.5, 30)})
+    Shockwave(overlay, UDim2.fromOffset(20, 20), UDim2.fromOffset(900, 900), {Circle = true, Duration = 0.8, ZIndex = 59, Position = UDim2.new(0.5, 0, 0.5, 30)})
+    Sparks(overlay, UDim2.new(0.5, 0, 0.5, 30), 40, 380, 59)
 
     onReveal()
 
-    Tween(flash, 0.7, {BackgroundTransparency = 1})
-    Tween(overlay, 0.7, {BackgroundTransparency = 1})
-    Tween(floorGlow, 0.7, {BackgroundTransparency = 1})
-    for _, ember in ipairs(embers) do
-        Tween(ember.Obj, 0.6, {BackgroundTransparency = 1})
-    end
-    task.wait(0.8)
+    Tween(flash, 0.8, {BackgroundTransparency = 1})
+    Tween(overlay, 0.8, {BackgroundTransparency = 1})
+    Tween(nebulaA, 0.5, {ImageTransparency = 1})
+    Tween(nebulaB, 0.5, {ImageTransparency = 1})
+    Tween(halo, 0.5, {ImageTransparency = 1})
+    stage.Visible = false
+    task.wait(0.9)
 
     loop:Disconnect()
     overlay:Destroy()
