@@ -2742,3 +2742,4 @@ local function RunLoader(onReveal)
                     Position = UDim2.fromOffset(current.X.Offset + math.cos(angle) * distance, current.Y.Offset + math.sin(angle) * distance),
                     Rotation = part.Frame.Rotation + math.random(-400, 400),
                     BackgroundTransparency = 1,
+               
